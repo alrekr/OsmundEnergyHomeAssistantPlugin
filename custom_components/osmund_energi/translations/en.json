@@ -211,19 +211,19 @@
       "message": "No loaded Osmund Energi integration entries were found."
     },
     "entry_not_loaded": {
-      "message": "Osmund Energi config entry '{entry_id}' is not loaded or does not exist."
+      "message": "Osmund Energi config entry {entry_id} is not loaded or does not exist."
     },
     "multiple_entries": {
       "message": "Multiple Osmund Energi entries are configured; specify config_entry_id."
     },
     "missing_prices_scope": {
-      "message": "This Osmund Energi API key does not have the 'prices:read' scope."
+      "message": "This Osmund Energi API key does not have the prices:read scope."
     },
     "no_open_locations": {
       "message": "No Osmund Energi locations with active API access were found."
     },
     "location_not_found": {
-      "message": "Location '{location_id}' was not found or has no API access."
+      "message": "Location {location_id} was not found or has no API access."
     },
     "multiple_locations": {
       "message": "Multiple locations have API access; specify location_id."
@@ -235,7 +235,7 @@
   "issues": {
     "api_key_expiring": {
       "title": "Osmund Energi API key expiring soon",
-      "description": "The API key '{key_name}' for {entry_title} expires on {expires_at} ({days_remaining} day(s) remaining). Create a new key on Osmund Energi My page and use Reconfigure on the Osmund Energi integration card to rotate it before it expires."
+      "description": "The API key {key_name} for {entry_title} expires on {expires_at} ({days_remaining} day(s) remaining). Create a new key on Osmund Energi My page and use Reconfigure on the Osmund Energi integration card to rotate it before it expires."
     }
   }
 }
