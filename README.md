@@ -1,39 +1,87 @@
 # Osmund Energi for Home Assistant
 
-Custom integration (Home Assistant Marketplace / HACS) for the [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
+Home Assistant integration for the Danish electricity provider **Osmund Energi**, powered by the official [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
 
 > [!NOTE]
-> The Osmund Energi API is currently in beta and requires **Osmund Plus** on the location. Endpoints and schemas may change without notice.
+> The Osmund Energi API is currently in beta and requires **Osmund Plus** on at least one location. Endpoints and schemas may change without notice.
 
-## Keeping your API key out of this repository
+<!-- ha-marketplace:exclude-start -->
+## Installation
 
-Your personal Osmund Energi API key (starts with `osm_`) must **never** be committed to git:
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alrekr&repository=OsmundEnergyHomeAssistantPlugin&category=integration)
 
-- **In Home Assistant:** You enter your API key in the Home Assistant UI when adding the integration (**Settings → Devices & services → Add integration → Osmund Energi**). Home Assistant stores it locally in `.storage/core.config_entries` — outside this repository.
-- **In local development:** Copy [`.env.example`](.env.example) to `.env` (which is gitignored) or export `OSMUND_API_KEY` in your shell:
+Or add it manually in the **Home Assistant Marketplace** (or **HACS** on Home Assistant < 2026.11):
+
+1. Open **Marketplace** (or **HACS**) in Home Assistant.
+2. Select **Add from link** (or **Custom repositories**) and enter `alrekr/OsmundEnergyHomeAssistantPlugin` with category **Integration**.
+3. Download **Osmund Energi** and restart Home Assistant if prompted.
+<!-- ha-marketplace:exclude-end -->
+
+## Features
+
+- **Electricity prices (per location):** Current price (incl./excl. VAT), spot price, combined grid tariff, next interval price, daily min/max/average for today and tomorrow, and `Lowest price time today` timestamp. Supports automatic (`PT15M` / `PT1H` following your meter resolution) or manual resolution via Options, with local quarter-hour transitions using 0 extra API calls.
+- **Full price curve action (`osmund_energi.get_prices`):** Returns cached price intervals and cost components (`spot`, `tariff`, `tax`, `supplier`) for `today`, `tomorrow`, or `both`, with 0 extra API calls when cached.
+- **Consumption, standby, rated costs & invoices:** Cursor-gated polling (`consumptionThrough` / `ratedThrough`) keeps API usage well within Osmund's rate limits while tracking consumption, monthly standby power, rated daily/monthly costs, and account invoices.
+- **Energy Dashboard historical statistics:** Automatically imports delayed hourly (`PT1H`) consumption and daily rated costs into Home Assistant long-term statistics aligned to their exact historical timestamps.
+- **Privacy-aware diagnostics & localization:** Always redacts your API key in diagnostics, optionally redacts location labels, and ships with both English and Danish translations.
+
+## Configuration
+
+1. Create a personal API key on [Osmund Energi – My page](https://osmundenergi.dk/min-side#api) under **API access** (starts with `osm_`).
+2. Add the integration in Home Assistant:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=osmund_energi)
+
+Or go to **Settings → Devices & services → Add integration**, search for **Osmund Energi**, and enter your API key. Home Assistant stores the key securely in its internal config entry storage.
+
+### Options & key rotation
+
+- **Options (`Configure`):** Choose electricity price resolution (**Automatic**, **Hourly**, or **Quarter-hourly**) and whether location labels are redacted in diagnostics downloads (recommended if your app label contains a street address).
+- **Reconfigure:** Proactively replace your API key before it expires (**Settings → Devices & services → Osmund Energi → ⋮ → Reconfigure**). The integration verifies the new key belongs to the same Osmund account.
+- **Reauthentication:** If a key expires or is revoked, Home Assistant prompts you to enter a new key automatically.
+
+### Energy Dashboard setup
+
+Because Danish grid meter readings arrive 14–43 hours after each hour, this integration imports historical data directly into Home Assistant external long-term statistics so charts align to the actual hours consumed:
+
+1. Go to **Settings → Dashboards → Energy → Electricity grid → Add consumption**.
+2. Select `osmund_energi:<location_id>_energy_consumption` (hourly kWh).
+3. Under cost tracking, choose **Use an entity tracking the total costs** and select `osmund_energi:<location_id>_energy_cost` (daily rated DKK incl. subscriptions).
+
+*(Tip: You can find the exact statistic IDs for each location in **Download diagnostics**.)*
+
+## Troubleshooting
+
+If something isn't working as expected, please open an issue with:
+
+1. **Diagnostics:** **Settings → Devices & services → Osmund Energi → ⋮ → Download diagnostics** (your API key is automatically redacted).
+2. **Debug logs:** Click **Enable debug logging** on the Osmund Energi integration page, wait for a poll or reproduce the issue, then click **Disable debug logging** to download the filtered log file.
+
+Never paste your `osm_...` API key into an issue or forum post.
+
+<!-- ha-marketplace:exclude-start -->
+## Local Development
+
+### Keeping your API key out of this repository
+
+Your personal Osmund Energi API key (`osm_...`) must **never** be committed to git:
+
+- Copy [`.env.example`](.env.example) to `.env` (gitignored) or export `OSMUND_API_KEY` in your shell:
   ```sh
   cp .env.example .env
-  # Edit .env and replace the placeholder with your key from https://osmundenergi.dk/min-side#api
   ```
-- **Automatic guardrails:**
-  - `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), `secrets.yaml`, and `config/`.
-  - Enable the repository git hook to block accidental commits of `.env` files or `osm_...` keys:
-    ```sh
-    git config core.hooksPath .githooks
-    ```
-  - GitHub Actions CI also runs `python3 scripts/check_secrets.py` on every push and pull request.
+- Enable the local git pre-commit hook to block accidental commits of `.env` files or `osm_...` keys:
+  ```sh
+  git config core.hooksPath .githooks
+  ```
+- GitHub Actions CI also runs `python3 scripts/check_secrets.py` on every push and pull request.
 
-## Local Development
+### Running checks & smoke tests
 
 Install dependencies with [`uv`](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync
-```
-
-Run the unit tests and linter (no API key needed):
-
-```sh
 uv run ruff check .
 uv run pytest
 ```
@@ -44,19 +92,11 @@ Verify your own API key against the live Osmund Energi API (reads `OSMUND_API_KE
 uv run python scripts/smoke_test.py
 ```
 
-## Features
+Check whether Osmund's live OpenAPI spec has changed since `.github/openapi.sha256` (also runs weekly in GitHub Actions):
 
-- **Electricity prices (per location)**: Current price (incl./excl. VAT), spot price, combined grid tariff, next interval price, daily min/max/average for today and tomorrow, and `Lowest price time today` timestamp. Supports automatic (`PT15M` / `PT1H` following meter resolution) or manual resolution via Options, with local quarter-hour transitions using 0 extra API calls.
-- **Full price curve action (`osmund_energi.get_prices`)**: Returns cached intervals and cost components (`spot`, `tariff`, `tax`, `supplier`) for today and/or tomorrow with 0 extra API calls when cached.
-- **Consumption, Standby & Rated Costs**: Cursor-gated polling (`consumptionThrough` / `ratedThrough`) plus monthly standby power and account invoice tracking.
-- **Energy Dashboard historical statistics**: Automatically imports delayed hourly (`PT1H`) consumption and daily rated costs into Home Assistant long-term statistics (`osmund_energi:<location_id>_energy_consumption` and `osmund_energi:<location_id>_energy_cost`), aligned to their exact historical timestamps.
-- **Privacy-aware diagnostics**: Always redacts your API key, with an install/options toggle to also redact location labels.
-
-## Installation (Home Assistant Marketplace / HACS)
-
-You can add this repository as a custom integration repository in the Home Assistant Marketplace (or HACS on Home Assistant < 2026.11):
-
-1. Open **Marketplace** (or **HACS**) in Home Assistant.
-2. Select **Add from link** (or **Custom repositories**) and enter `alrekr/OsmundEnergyHomeAssistantPlugin` with category **Integration**.
-3. Download **Osmund Energi** and restart Home Assistant if prompted.
-4. Go to **Settings → Devices & services → Add integration**, search for **Osmund Energi**, and enter your API key.
+```sh
+python3 scripts/check_openapi.py
+# After reviewing changes and updating the integration:
+python3 scripts/check_openapi.py --update
+```
+<!-- ha-marketplace:exclude-end -->
