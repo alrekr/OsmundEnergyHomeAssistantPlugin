@@ -1,5 +1,6 @@
 """Service actions for the Osmund Energi integration."""
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -32,6 +33,8 @@ from .const import (
     SCOPE_PRICES_READ,
     SERVICE_GET_PRICES,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 SERVICE_GET_PRICES_SCHEMA = vol.Schema(
     {
@@ -126,6 +129,15 @@ def async_register_services(hass: HomeAssistant) -> None:
             else None
         )
 
+        _LOGGER.debug(
+            "Handling %s.%s (location_id=%s, day=%s, requested_resolution=%s)",
+            DOMAIN,
+            SERVICE_GET_PRICES,
+            location.id,
+            day,
+            requested_resolution,
+        )
+
         try:
             resolution, days = await price_coordinator.async_get_prices_for_service(
                 location,
@@ -133,9 +145,25 @@ def async_register_services(hass: HomeAssistant) -> None:
                 requested_resolution,
             )
         except OsmundApiError as err:
+            _LOGGER.warning(
+                "Service %s.%s failed for location %s: %s",
+                DOMAIN,
+                SERVICE_GET_PRICES,
+                location.id,
+                err,
+            )
             raise HomeAssistantError(
                 f"Failed to fetch Osmund Energi prices: {err}"
             ) from err
+
+        _LOGGER.debug(
+            "Service %s.%s returning resolution=%s dates=%s for location %s",
+            DOMAIN,
+            SERVICE_GET_PRICES,
+            resolution,
+            sorted(days),
+            location.id,
+        )
 
         return {
             "location_id": location.id,

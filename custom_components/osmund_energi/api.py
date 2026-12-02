@@ -8,6 +8,8 @@ OpenAPI specification (v1.1.0-beta):
 https://osmundenergi.dk/docs/osmund-api/openapi.yaml
 """
 
+import logging
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Self
@@ -25,6 +27,8 @@ from .const import (
     PRICE_RESOLUTION_HOURLY,
     PRICE_RESOLUTION_QUARTER_HOURLY,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=15)
 
@@ -61,9 +65,22 @@ class OsmundApiError(Exception):
         request_id: str | None = None,
     ) -> None:
         super().__init__(message)
+        self.message = message
         self.code = code
         self.status = status
         self.request_id = request_id
+
+    def __str__(self) -> str:
+        details: list[str] = []
+        if self.status is not None:
+            details.append(f"status={self.status}")
+        if self.code:
+            details.append(f"code={self.code}")
+        if self.request_id:
+            details.append(f"request_id={self.request_id}")
+        if not details:
+            return self.message
+        return f"{self.message} ({', '.join(details)})"
 
 
 class OsmundAuthError(OsmundApiError):
@@ -752,6 +769,7 @@ class OsmundApiClient:
             "Authorization": f"Bearer {self._api_key}",
             "Accept": "application/json",
         }
+        started = time.monotonic()
         try:
             async with self._session.get(
                 url,
@@ -759,6 +777,7 @@ class OsmundApiClient:
                 params=params,
                 timeout=self._timeout,
             ) as response:
+                elapsed_ms = int((time.monotonic() - started) * 1000)
                 self.last_rate_limit = RateLimitInfo(
                     limit=_parse_int_header(response.headers, "RateLimit-Limit"),
                     remaining=_parse_int_header(
@@ -774,15 +793,56 @@ class OsmundApiClient:
 
                 if response.ok:
                     if not isinstance(payload, dict):
+                        _LOGGER.debug(
+                            "GET %s params=%s -> HTTP %s (%dms) non-object JSON",
+                            path,
+                            params,
+                            response.status,
+                            elapsed_ms,
+                        )
                         raise OsmundApiError(
                             "Unexpected non-object JSON response from Osmund API",
                             status=response.status,
                         )
+                    _LOGGER.debug(
+                        "GET %s params=%s -> HTTP %s (%dms, "
+                        "rate_limit=%s/%s reset=%ss)",
+                        path,
+                        params,
+                        response.status,
+                        elapsed_ms,
+                        self.last_rate_limit.remaining,
+                        self.last_rate_limit.limit,
+                        self.last_rate_limit.reset,
+                    )
                     return payload
 
+                err_data = payload if isinstance(payload, dict) else {}
+                _LOGGER.debug(
+                    "GET %s params=%s -> HTTP %s (%dms, code=%s, request_id=%s, "
+                    "retry_after=%s)",
+                    path,
+                    params,
+                    response.status,
+                    elapsed_ms,
+                    err_data.get("code"),
+                    err_data.get("requestId"),
+                    err_data.get("retryAfter")
+                    if err_data.get("retryAfter") is not None
+                    else response.headers.get("Retry-After"),
+                )
                 self._raise_for_error(response.status, response.headers, payload)
                 raise AssertionError("Unreachable")  # pragma: no cover
         except (aiohttp.ClientError, TimeoutError) as err:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            _LOGGER.debug(
+                "GET %s params=%s failed after %dms (%s: %s)",
+                path,
+                params,
+                elapsed_ms,
+                type(err).__name__,
+                err,
+            )
             raise OsmundConnectionError(
                 f"Error communicating with Osmund API: {err}"
             ) from err

@@ -103,15 +103,24 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             try:
                 key_details, locations = await self._async_validate_api_key(api_key)
-            except OsmundAuthError:
+            except OsmundAuthError as err:
+                _LOGGER.debug("API key rejected during setup: %s", err)
                 errors["base"] = "invalid_auth"
-            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError):
+            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError) as err:
+                _LOGGER.debug("API error during setup: %s", err)
                 errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected error validating Osmund Energi API key")
                 errors["base"] = "unknown"
             else:
                 if not any(loc.has_api_access for loc in locations):
+                    _LOGGER.debug(
+                        "Setup rejected (no_api_access): prefix=%s, locations=%d, "
+                        "plus_statuses=%s",
+                        key_details.prefix,
+                        len(locations),
+                        [loc.plus.status for loc in locations],
+                    )
                     errors["base"] = "no_api_access"
                 else:
                     await self.async_set_unique_id(key_details.unique_id)
@@ -145,6 +154,13 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
             and entry.unique_id is not None
             and not entry.unique_id.startswith("osm_")
         ):
+            if key_details.unique_id != entry.unique_id:
+                _LOGGER.warning(
+                    "Rejected API key update for entry %s: new key (prefix=%s) "
+                    "belongs to a different Osmund account",
+                    entry.entry_id,
+                    key_details.prefix,
+                )
             self._abort_if_unique_id_mismatch(reason="wrong_account")
         return self.async_update_reload_and_abort(
             entry,
@@ -168,15 +184,24 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
             api_key = user_input[CONF_API_KEY].strip()
             try:
                 key_details, locations = await self._async_validate_api_key(api_key)
-            except OsmundAuthError:
+            except OsmundAuthError as err:
+                _LOGGER.debug("API key rejected during reauth: %s", err)
                 errors["base"] = "invalid_auth"
-            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError):
+            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError) as err:
+                _LOGGER.debug("API error during reauth: %s", err)
                 errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected error during Osmund Energi reauth")
                 errors["base"] = "unknown"
             else:
                 if not any(loc.has_api_access for loc in locations):
+                    _LOGGER.debug(
+                        "Reauth rejected (no_api_access): prefix=%s, locations=%d, "
+                        "plus_statuses=%s",
+                        key_details.prefix,
+                        len(locations),
+                        [loc.plus.status for loc in locations],
+                    )
                     errors["base"] = "no_api_access"
                 else:
                     return await self._async_update_api_key_for_entry(
@@ -201,15 +226,24 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
             api_key = user_input[CONF_API_KEY].strip()
             try:
                 key_details, locations = await self._async_validate_api_key(api_key)
-            except OsmundAuthError:
+            except OsmundAuthError as err:
+                _LOGGER.debug("API key rejected during reconfigure: %s", err)
                 errors["base"] = "invalid_auth"
-            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError):
+            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError) as err:
+                _LOGGER.debug("API error during reconfigure: %s", err)
                 errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected error during Osmund Energi reconfigure")
                 errors["base"] = "unknown"
             else:
                 if not any(loc.has_api_access for loc in locations):
+                    _LOGGER.debug(
+                        "Reconfigure rejected (no_api_access): prefix=%s, "
+                        "locations=%d, plus_statuses=%s",
+                        key_details.prefix,
+                        len(locations),
+                        [loc.plus.status for loc in locations],
+                    )
                     errors["base"] = "no_api_access"
                 else:
                     return await self._async_update_api_key_for_entry(

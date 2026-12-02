@@ -996,7 +996,7 @@ async def test_setup_entry_migrates_legacy_prefix_unique_id() -> None:
 
         class _StubCoord:
             def __init__(self, *args: Any, **kwargs: Any) -> None:
-                pass
+                self.open_locations: list[Any] = []
 
             async def async_config_entry_first_refresh(self) -> None:
                 return None
@@ -1085,5 +1085,119 @@ async def test_setup_entry_migrates_legacy_prefix_unique_id() -> None:
         assert await init_mod.async_setup_entry(hass_dup, entry_dup) is True
         assert entry_dup.unique_id == "osm_other123"
         assert updated == []
+    finally:
+        _restore_modules(saved)
+
+
+async def test_coordinator_deduplicates_warnings_and_logs_recovery(
+    caplog: Any,
+) -> None:
+    """Log first endpoint error as WARNING, repeats as DEBUG, recovery as INFO."""
+    import logging
+
+    saved = _install_minimal_ha_stubs()
+    try:
+        mods = _load_pkg_modules("const", "api", "statistics", "coordinator")
+        api = mods["api"]
+        coord = mods["coordinator"]
+
+        fixed_dk = datetime(2026, 11, 21, 10, 0, tzinfo=ZoneInfo("Europe/Copenhagen"))
+        coord.danish_now = lambda: fixed_dk
+
+        class _FlakyClient:
+            def __init__(self) -> None:
+                self.fail_standby = True
+
+            async def async_list_locations(self) -> list[Any]:
+                return [
+                    api.Location.from_dict(
+                        {
+                            "id": "loc-1",
+                            "label": "Hjem",
+                            "priceArea": "DK1",
+                            "state": "active",
+                            "plan": "osmund_rolig",
+                            "apiAccess": "open",
+                            "plus": {
+                                "status": "included",
+                                "trialEndsOn": None,
+                                "endsOn": None,
+                            },
+                            "consumptionThrough": None,
+                            "meterResolution": "PT1H",
+                            "ratedThrough": None,
+                        }
+                    )
+                ]
+
+            async def async_get_consumption(self, *args: Any, **kwargs: Any) -> Any:
+                return api.Consumption.from_dict(
+                    {
+                        "locationId": "loc-1",
+                        "resolution": "P1D",
+                        "from": "2026-11-01",
+                        "to": "2026-11-21",
+                        "unit": "kWh",
+                        "totalKwh": 0.0,
+                        "values": [],
+                    }
+                )
+
+            async def async_get_standby(self, *args: Any, **kwargs: Any) -> Any:
+                if self.fail_standby:
+                    raise api.OsmundApiError(
+                        "Server error",
+                        code="internal_error",
+                        status=500,
+                        request_id="req-99",
+                    )
+                return api.Standby.from_dict(
+                    {"locationId": "loc-1", "unit": "kW", "months": []}
+                )
+
+        key_details = api.KeyDetails(
+            name="HA",
+            prefix="osm_abc",
+            scopes=("consumption:read",),
+            expires_at="2027-11-16T09:12:00+01:00",
+        )
+        client = _FlakyClient()
+        acct = coord.OsmundAccountCoordinator(
+            hass=None,
+            config_entry=None,
+            client=client,
+            key_details=key_details,
+            rate_limit_gate=coord.RateLimitGate(),
+        )
+
+        with caplog.at_level(logging.DEBUG):
+            # 1st failure -> WARNING
+            await acct._async_update_data()
+            warnings_1 = [
+                r
+                for r in caplog.records
+                if r.levelno == logging.WARNING and "standby" in r.getMessage()
+            ]
+            assert len(warnings_1) == 1
+            assert "req-99" in warnings_1[0].getMessage()
+
+            # 2nd consecutive failure -> DEBUG only (no new WARNING)
+            caplog.clear()
+            await acct._async_update_data()
+            assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+            assert any(
+                r.levelno == logging.DEBUG and "standby" in r.getMessage()
+                for r in caplog.records
+            )
+
+            # Recovery -> INFO
+            caplog.clear()
+            client.fail_standby = False
+            await acct._async_update_data()
+            assert any(
+                r.levelno == logging.INFO
+                and "standby:loc-1 recovered" in r.getMessage()
+                for r in caplog.records
+            )
     finally:
         _restore_modules(saved)

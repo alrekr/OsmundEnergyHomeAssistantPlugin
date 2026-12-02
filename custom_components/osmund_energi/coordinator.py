@@ -92,6 +92,11 @@ class RateLimitGate:
         candidate = now + timedelta(seconds=wait)
         if self.cooldown_until is None or candidate > self.cooldown_until:
             self.cooldown_until = candidate
+            _LOGGER.debug(
+                "Osmund API cooldown triggered for %ss (until %s)",
+                wait,
+                self.cooldown_until.isoformat(),
+            )
         return wait
 
 
@@ -169,6 +174,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
         self._last_invoices_refresh: datetime | None = None
 
         self._warned_missing_scopes: set[str] = set()
+        self._failing_endpoints: set[str] = set()
 
     @property
     def open_locations(self) -> list[Location]:
@@ -215,9 +221,17 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
 
         locations = {loc.id: loc for loc in locations_list}
         open_locations = [loc for loc in locations_list if loc.has_api_access]
+        _LOGGER.debug(
+            "Account poll fetched %d location(s) (%d with open API access)",
+            len(locations),
+            len(open_locations),
+        )
 
         for loc in open_locations:
             if self.rate_limit_gate.is_cooling_down(dt_util.utcnow()):
+                _LOGGER.debug(
+                    "Stopping remaining location refreshes due to active cooldown"
+                )
                 break
 
             await self._async_refresh_consumption(loc, today_dk, today_str)
@@ -251,12 +265,18 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             return
 
         loc_id = loc.id
-        needs_fetch = (
-            loc_id not in self._consumption_cache
-            or loc.consumption_through != self._last_consumption_through.get(loc_id)
-            or self._last_consumption_daily_date.get(loc_id) != today_str
-        )
-        if not needs_fetch:
+        if loc_id not in self._consumption_cache:
+            reason = "initial"
+        elif loc.consumption_through != self._last_consumption_through.get(loc_id):
+            reason = "cursor_moved"
+        elif self._last_consumption_daily_date.get(loc_id) != today_str:
+            reason = "daily_check"
+        else:
+            _LOGGER.debug(
+                "Skipping consumption fetch for %s (consumptionThrough=%s unchanged)",
+                loc_id,
+                loc.consumption_through,
+            )
             return
 
         # Single P1D call covers both the entire current month and Osmund's
@@ -264,7 +284,16 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
         first_of_month = today_dk.replace(day=1)
         lookback_start = today_dk - timedelta(days=LATE_READINGS_LOOKBACK_DAYS)
         date_from = min(first_of_month, lookback_start).isoformat()
+        _LOGGER.debug(
+            "Fetching consumption for %s (reason=%s, range=%s..%s, cursor=%s)",
+            loc_id,
+            reason,
+            date_from,
+            today_str,
+            loc.consumption_through,
+        )
 
+        endpoint_key = f"consumption:{loc_id}"
         try:
             consumption = await self.client.async_get_consumption(
                 loc_id,
@@ -278,19 +307,26 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning(
+            self._log_endpoint_failure(
+                endpoint_key,
                 "Rate-limited/unavailable fetching consumption for %s: %s",
                 loc_id,
                 err,
             )
             return
         except (OsmundScopeError, OsmundAccessError) as err:
-            self._log_scope_or_access_once(f"consumption:{loc_id}", err)
+            self._log_scope_or_access_once(endpoint_key, err)
             return
         except OsmundApiError as err:
-            _LOGGER.warning("Error fetching consumption for %s: %s", loc_id, err)
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching consumption for %s: %s",
+                loc_id,
+                err,
+            )
             return
 
+        self._clear_endpoint_failure(endpoint_key)
         self._consumption_cache[loc_id] = consumption
         self._last_consumption_through[loc_id] = loc.consumption_through
         self._last_consumption_daily_date[loc_id] = today_str
@@ -310,6 +346,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
 
         tz = dt_util.get_time_zone(DANISH_TZ_NAME) or dt_util.DEFAULT_TIME_ZONE
         stat_id = consumption_statistic_id(loc.id)
+        endpoint_key = f"consumption_stats:{loc.id}"
         try:
             last_stat_utc = await async_get_last_statistic_utc(self.hass, stat_id)
             hourly_from, hourly_to = compute_hourly_consumption_window(
@@ -328,21 +365,27 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning(
+            self._log_endpoint_failure(
+                endpoint_key,
                 "Rate-limited/unavailable fetching hourly consumption for %s: %s",
                 loc.id,
                 err,
             )
         except (OsmundScopeError, OsmundAccessError) as err:
-            self._log_scope_or_access_once(f"consumption_stats:{loc.id}", err)
+            self._log_scope_or_access_once(endpoint_key, err)
         except OsmundApiError as err:
-            _LOGGER.warning(
-                "Error fetching hourly consumption for %s: %s", loc.id, err
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching hourly consumption for %s: %s",
+                loc.id,
+                err,
             )
         except Exception:
             _LOGGER.exception(
                 "Unexpected error importing consumption statistics for %s", loc.id
             )
+        else:
+            self._clear_endpoint_failure(endpoint_key)
 
     async def _async_refresh_standby(self, loc: Location, today_str: str) -> None:
         """Refresh monthly standby power once per Danish day."""
@@ -356,6 +399,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
         ):
             return
 
+        endpoint_key = f"standby:{loc_id}"
         try:
             standby = await self.client.async_get_standby(loc_id)
         except OsmundAuthError as err:
@@ -364,17 +408,26 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning(
-                "Rate-limited/unavailable fetching standby for %s: %s", loc_id, err
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Rate-limited/unavailable fetching standby for %s: %s",
+                loc_id,
+                err,
             )
             return
         except (OsmundScopeError, OsmundAccessError) as err:
-            self._log_scope_or_access_once(f"standby:{loc_id}", err)
+            self._log_scope_or_access_once(endpoint_key, err)
             return
         except OsmundApiError as err:
-            _LOGGER.warning("Error fetching standby for %s: %s", loc_id, err)
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching standby for %s: %s",
+                loc_id,
+                err,
+            )
             return
 
+        self._clear_endpoint_failure(endpoint_key)
         self._standby_cache[loc_id] = standby
         self._last_standby_date[loc_id] = today_str
 
@@ -390,14 +443,29 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             return
 
         loc_id = loc.id
-        needs_fetch = (
-            loc_id not in self._rated_cost_cache
-            or loc.rated_through != self._last_rated_through.get(loc_id)
-            or self._last_rated_daily_date.get(loc_id) != today_str
-        )
-        if not needs_fetch:
+        if loc_id not in self._rated_cost_cache:
+            reason = "initial"
+        elif loc.rated_through != self._last_rated_through.get(loc_id):
+            reason = "cursor_moved"
+        elif self._last_rated_daily_date.get(loc_id) != today_str:
+            reason = "daily_check"
+        else:
+            _LOGGER.debug(
+                "Skipping rated cost fetch for %s (ratedThrough=%s unchanged)",
+                loc_id,
+                loc.rated_through,
+            )
             return
 
+        _LOGGER.debug(
+            "Fetching rated cost for %s (reason=%s, month=%s, cursor=%s)",
+            loc_id,
+            reason,
+            current_month_str,
+            loc.rated_through,
+        )
+
+        endpoint_key = f"rated_cost:{loc_id}"
         prev_month_cost: RatedCost | None = None
         try:
             current_month = await self.client.async_get_rated_cost(
@@ -423,17 +491,26 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning(
-                "Rate-limited/unavailable fetching rated cost for %s: %s", loc_id, err
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Rate-limited/unavailable fetching rated cost for %s: %s",
+                loc_id,
+                err,
             )
             return
         except (OsmundScopeError, OsmundAccessError) as err:
-            self._log_scope_or_access_once(f"rated_cost:{loc_id}", err)
+            self._log_scope_or_access_once(endpoint_key, err)
             return
         except OsmundApiError as err:
-            _LOGGER.warning("Error fetching rated cost for %s: %s", loc_id, err)
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching rated cost for %s: %s",
+                loc_id,
+                err,
+            )
             return
 
+        self._clear_endpoint_failure(endpoint_key)
         self._rated_cost_cache[loc_id] = LocationRatedCostData(
             current_month=current_month,
             latest_day=latest_day,
@@ -455,6 +532,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
     ) -> None:
         """Import daily rated costs into HA external statistics."""
         stat_id = cost_statistic_id(loc.id)
+        endpoint_key = f"cost_stats:{loc.id}"
         try:
             last_stat_utc = await async_get_last_statistic_utc(self.hass, stat_id)
             prev_month_str = (today_dk.replace(day=1) - timedelta(days=1)).strftime(
@@ -483,21 +561,27 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning(
+            self._log_endpoint_failure(
+                endpoint_key,
                 "Rate-limited/unavailable fetching prior rated cost for %s: %s",
                 loc.id,
                 err,
             )
         except (OsmundScopeError, OsmundAccessError) as err:
-            self._log_scope_or_access_once(f"cost_stats:{loc.id}", err)
+            self._log_scope_or_access_once(endpoint_key, err)
         except OsmundApiError as err:
-            _LOGGER.warning(
-                "Error fetching prior rated cost for %s: %s", loc.id, err
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching prior rated cost for %s: %s",
+                loc.id,
+                err,
             )
         except Exception:
             _LOGGER.exception(
                 "Unexpected error importing cost statistics for %s", loc.id
             )
+        else:
+            self._clear_endpoint_failure(endpoint_key)
 
     async def _async_refresh_invoices(self, now_utc: datetime) -> None:
         """Refresh account invoices on startup and every 6 hours."""
@@ -519,17 +603,41 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
             ) from err
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
-            _LOGGER.warning("Rate-limited/unavailable fetching invoices: %s", err)
+            self._log_endpoint_failure(
+                "invoices",
+                "Rate-limited/unavailable fetching invoices: %s",
+                err,
+            )
             return
         except (OsmundScopeError, OsmundAccessError) as err:
             self._log_scope_or_access_once("invoices", err)
             return
         except OsmundApiError as err:
-            _LOGGER.warning("Error fetching invoices: %s", err)
+            self._log_endpoint_failure(
+                "invoices",
+                "Error fetching invoices: %s",
+                err,
+            )
             return
 
+        self._clear_endpoint_failure("invoices")
         self._invoices_cache = invoices
         self._last_invoices_refresh = now_utc
+
+    def _log_endpoint_failure(self, key: str, msg: str, *args: object) -> None:
+        """Log first endpoint error as WARNING, subsequent consecutive ones as DEBUG."""
+        if key not in self._failing_endpoints:
+            self._failing_endpoints.add(key)
+            _LOGGER.warning(msg, *args)
+        else:
+            _LOGGER.debug(msg, *args)
+
+    def _clear_endpoint_failure(self, key: str) -> None:
+        """Log recovery once when a previously failing endpoint succeeds."""
+        if key in self._failing_endpoints:
+            self._failing_endpoints.discard(key)
+            _LOGGER.info("Osmund Energi %s recovered", key)
+        self._warned_missing_scopes.discard(key)
 
     def _log_scope_or_access_once(self, key: str, err: OsmundApiError) -> None:
         """Log missing scope or closed API access once to avoid log spam."""
@@ -566,6 +674,7 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
         # Cache for alternate-resolution requests from osmund_energi.get_prices
         self._service_cache: dict[tuple[str, str, str], tuple[PriceDay, datetime]] = {}
         self._warned_access: set[str] = set()
+        self._failing_endpoints: set[str] = set()
 
     @property
     def configured_resolution(self) -> str:
@@ -580,7 +689,7 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
     def promote_tomorrow_if_midnight(self, now_dk: datetime | None = None) -> bool:
         """Promote cached tomorrow prices to today right at Danish midnight."""
         today_str = (now_dk or danish_now()).date().isoformat()
-        promoted = False
+        promoted_count = 0
         for loc_prices in self._cache.values():
             if (
                 loc_prices.tomorrow is not None
@@ -588,10 +697,16 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
             ):
                 loc_prices.today = loc_prices.tomorrow
                 loc_prices.tomorrow = None
-                promoted = True
-        if promoted and self.data is not None:
-            self.async_set_updated_data(dict(self._cache))
-        return promoted
+                promoted_count += 1
+        if promoted_count:
+            _LOGGER.debug(
+                "Promoted cached tomorrow prices to today (%s) for %d location(s)",
+                today_str,
+                promoted_count,
+            )
+            if self.data is not None:
+                self.async_set_updated_data(dict(self._cache))
+        return promoted_count > 0
 
     def _prune_service_cache(self, valid_dates: set[str]) -> None:
         stale = [k for k in self._service_cache if k[1] not in valid_dates]
@@ -659,6 +774,13 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
                 )
                 if today_prices is not None:
                     existing.today = today_prices
+            else:
+                _LOGGER.debug(
+                    "Using cached today prices for %s (%s, %s)",
+                    loc.id,
+                    today_str,
+                    resolution,
+                )
 
             # Fetch tomorrow only in the afternoon window and until complete
             if poll_tomorrow_window and (
@@ -674,6 +796,21 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
 
         return dict(self._cache)
 
+    def _log_endpoint_failure(self, key: str, msg: str, *args: object) -> None:
+        """Log first price endpoint error as WARNING, consecutive repeats as DEBUG."""
+        if key not in self._failing_endpoints:
+            self._failing_endpoints.add(key)
+            _LOGGER.warning(msg, *args)
+        else:
+            _LOGGER.debug(msg, *args)
+
+    def _clear_endpoint_failure(self, key: str, location_id: str) -> None:
+        """Log recovery once when a previously failing price endpoint succeeds."""
+        if key in self._failing_endpoints:
+            self._failing_endpoints.discard(key)
+            _LOGGER.info("Osmund Energi %s recovered", key)
+        self._warned_access.discard(location_id)
+
     async def _async_fetch_day(
         self,
         location_id: str,
@@ -681,8 +818,9 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
         resolution: str,
     ) -> PriceDay | None:
         """Fetch a single PriceDay from the API with proper error classification."""
+        endpoint_key = f"prices:{location_id}"
         try:
-            return await self.client.async_get_prices(
+            price_day = await self.client.async_get_prices(
                 location_id, date=date_str, resolution=resolution
             )
         except OsmundAuthError as err:
@@ -692,7 +830,8 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
         except (OsmundRateLimitError, OsmundConnectionError) as err:
             wait = self.rate_limit_gate.trigger(dt_util.utcnow(), err.retry_after)
             if self._cache:
-                _LOGGER.warning(
+                self._log_endpoint_failure(
+                    endpoint_key,
                     "Rate-limited/unavailable fetching prices for %s (%s); "
                     "using cache for %ss: %s",
                     location_id,
@@ -714,10 +853,26 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
                 )
             return None
         except OsmundApiError as err:
-            _LOGGER.warning(
-                "Error fetching prices for %s (%s): %s", location_id, date_str, err
+            self._log_endpoint_failure(
+                endpoint_key,
+                "Error fetching prices for %s (%s): %s",
+                location_id,
+                date_str,
+                err,
             )
             return None
+
+        self._clear_endpoint_failure(endpoint_key, location_id)
+        _LOGGER.debug(
+            "Fetched prices for %s (%s, %s): complete=%s reason=%s intervals=%d",
+            location_id,
+            date_str,
+            resolution,
+            price_day.complete,
+            price_day.reason,
+            len(price_day.intervals),
+        )
+        return price_day
 
     async def async_get_prices_for_service(
         self,
@@ -760,6 +915,12 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
                     and loc_cache.today is not None
                     and loc_cache.today.date == today_str
                 ):
+                    _LOGGER.debug(
+                        "Service price cache hit (coordinator) for %s %s %s",
+                        location.id,
+                        target_date,
+                        resolution,
+                    )
                     result[target_date] = loc_cache.today
                     continue
                 if (
@@ -768,6 +929,12 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
                     and loc_cache.tomorrow.date == tomorrow_str
                     and loc_cache.tomorrow.complete
                 ):
+                    _LOGGER.debug(
+                        "Service price cache hit (coordinator) for %s %s %s",
+                        location.id,
+                        target_date,
+                        resolution,
+                    )
                     result[target_date] = loc_cache.tomorrow
                     continue
 
@@ -779,15 +946,32 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
                 if cached_day.complete or (
                     now_utc - cached_at < INCOMPLETE_SERVICE_CACHE_TTL
                 ):
+                    _LOGGER.debug(
+                        "Service price cache hit (alternate) for %s %s %s",
+                        location.id,
+                        target_date,
+                        resolution,
+                    )
                     result[target_date] = cached_day
                     continue
 
             # 3. Single on-demand fetch if not cached and not cooling down
             if self.rate_limit_gate.is_cooling_down(now_utc):
+                _LOGGER.debug(
+                    "Skipping on-demand price fetch for %s %s during cooldown",
+                    location.id,
+                    target_date,
+                )
                 if cached_entry is not None:
                     result[target_date] = cached_entry[0]
                 continue
 
+            _LOGGER.debug(
+                "Service price cache miss; fetching %s %s %s on demand",
+                location.id,
+                target_date,
+                resolution,
+            )
             fetched = await self.client.async_get_prices(
                 location.id, date=target_date, resolution=resolution
             )

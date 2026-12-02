@@ -62,13 +62,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> bo
     try:
         key_details = await client.async_get_key_details()
     except OsmundAuthError as err:
+        _LOGGER.warning(
+            "Osmund Energi authentication failed for entry %s: %s",
+            entry.entry_id,
+            err,
+        )
         raise ConfigEntryAuthFailed(
             "Osmund Energi API key is invalid, expired, or revoked"
         ) from err
     except OsmundApiError as err:
+        _LOGGER.debug(
+            "Osmund Energi setup deferred for entry %s: %s",
+            entry.entry_id,
+            err,
+        )
         raise ConfigEntryNotReady(
             f"Unable to connect to Osmund Energi API: {err}"
         ) from err
+
+    _LOGGER.debug(
+        "Setting up Osmund Energi entry %s (prefix=%s, account_id=%s, scopes=%s)",
+        entry.entry_id,
+        key_details.prefix,
+        key_details.account_id,
+        list(key_details.scopes),
+    )
 
     if (
         key_details.account_id is not None
@@ -118,6 +136,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> bo
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    _LOGGER.debug(
+        "Osmund Energi entry %s ready (%d open location(s))",
+        entry.entry_id,
+        len(account_coordinator.open_locations),
+    )
 
     return True
 

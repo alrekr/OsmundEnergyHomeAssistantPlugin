@@ -235,6 +235,34 @@ async def test_error_mapping(osmund_api: Any) -> None:
             await client.async_get_key_details()
         assert exc_info.value.code == payload["code"]
         assert exc_info.value.request_id == payload["requestId"]
+        assert f"status={status}" in str(exc_info.value)
+        assert f"code={payload['code']}" in str(exc_info.value)
+        assert f"request_id={payload['requestId']}" in str(exc_info.value)
+
+
+async def test_request_debug_logging_never_leaks_api_key(
+    osmund_api: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verify API debug logs include telemetry and never contain the API key."""
+    secret_key = "osm_" + "do_not_log_this_secret_token"
+    response = _MockResponse(
+        500,
+        {
+            "code": "internal_error",
+            "message": "Server error",
+            "requestId": "req-log-check",
+        },
+    )
+    client = osmund_api.OsmundApiClient(secret_key, _MockSession(response))
+
+    with caplog.at_level("DEBUG"), pytest.raises(osmund_api.OsmundApiError):
+        await client.async_get_key_details()
+
+    combined = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "/api/v1/me" in combined
+    assert "req-log-check" in combined
+    assert "internal_error" in combined
+    assert secret_key not in combined
 
 
 async def test_network_error_raises_connection_error(osmund_api: Any) -> None:

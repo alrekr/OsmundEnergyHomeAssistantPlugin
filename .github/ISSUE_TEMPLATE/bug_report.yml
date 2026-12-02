@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a problem with the Osmund Energi integration
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue!
+        **Never paste your `osm_...` API key anywhere in this issue.**
+        Diagnostics downloads automatically redact your API key (and location labels when enabled).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen.
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Home Assistant version and Osmund Energi integration version.
+      placeholder: "Home Assistant 2026.11.x, Osmund Energi 0.1.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics data
+      description: >
+        In Home Assistant, go to **Settings → Devices & services → Osmund Energi**,
+        open the three-dots menu (`⋮`), click **Download diagnostics**, and paste or
+        attach the JSON here.
+      render: json
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug logs
+      description: >
+        Go to **Settings → Devices & services → Osmund Energi → Enable debug logging**,
+        reproduce the problem, click **Disable debug logging** to download the log file,
+        and paste the relevant lines here.
+      render: text
+
+  - type: checkboxes
+    id: security
+    attributes:
+      label: Privacy check
+      options:
+        - label: I confirmed no `osm_...` API key is included in the text or attachments above.
+          required: true
