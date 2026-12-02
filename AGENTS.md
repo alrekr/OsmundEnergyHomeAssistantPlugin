@@ -18,6 +18,7 @@ Guidance for AI coding assistants and contributors working in this repository (`
 - **Never** log `Authorization` headers or Osmund location `label`s (users may name locations after their street address).
 - In tests, never write literal strings matching `osm_[A-Za-z0-9_-]{16,}` (construct synthetic tokens dynamically if needed so `scripts/check_secrets.py` stays clean).
 - Keep `CONF_API_KEY` redacted in `diagnostics.py` and `OsmundApiClient.__repr__`.
+- **No telemetry or analytics:** Never add phone-home telemetry, analytics, crash reporting, or usage metrics. The integration must only communicate with `https://api.osmundenergi.dk`.
 
 ## Coding & Architecture Rules
 

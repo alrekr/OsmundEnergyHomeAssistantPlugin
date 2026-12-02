@@ -52,6 +52,10 @@ Because Danish grid meter readings arrive 14–43 hours after each hour, this in
 
 *(Tip: You can find the exact statistic IDs for each location in **Download diagnostics**.)*
 
+## Privacy
+
+This integration collects **no telemetry, analytics, or usage metrics** of any kind. It communicates solely with Osmund Energi's official API (`https://api.osmundenergi.dk`) using your personal API key stored locally by Home Assistant. Diagnostics and debug logs are only generated locally when you explicitly download them.
+
 ## Troubleshooting
 
 If something isn't working as expected, please open an issue with:

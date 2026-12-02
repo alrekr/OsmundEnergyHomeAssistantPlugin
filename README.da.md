@@ -50,6 +50,10 @@ Fordi danske elmålerdata ankommer 14–43 timer efter hver time, importerer int
 
 *(Tip: Du kan se de præcise statistik-ID'er for hver lokation under **Download diagnostik**.)*
 
+## Privatliv
+
+Denne integration indsamler **ingen telemetri, analyse- eller brugsdata** af nogen art. Den kommunikerer udelukkende med Osmund Energis officielle API (`https://api.osmundenergi.dk`) med din personlige API-nøgle, som gemmes lokalt i Home Assistant. Diagnostik og fejlfindingslogs oprettes kun lokalt, når du selv vælger at downloade dem.
+
 ## Fejlfinding
 
 Hvis noget ikke fungerer som forventet, må du meget gerne oprette en fejlrapport (GitHub Issue) med:
