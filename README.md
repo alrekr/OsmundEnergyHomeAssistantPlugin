@@ -5,9 +5,7 @@
 Unofficial, community-maintained Home Assistant integration for the Danish electricity provider **Osmund Energi**, powered by the official [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
 
 > [!NOTE]
-> This integration is an independent project and is **not affiliated with, endorsed by, or supported by Osmund Energi or os.energy**.
->
-> The Osmund Energi API is currently in beta and requires **Osmund Plus** on at least one location. Endpoints and schemas may change without notice.
+> This integration is an independent project and is **not affiliated with, endorsed by, or supported by Osmund Energi or os.energy**. The Osmund Energi API is currently in beta and requires **Osmund Plus** on at least one location; endpoints and schemas may change without notice.
 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
