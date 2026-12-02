@@ -14,7 +14,7 @@ jobs:
   check-openapi:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Compare live Osmund OpenAPI YAML against stored SHA-256
         id: check
