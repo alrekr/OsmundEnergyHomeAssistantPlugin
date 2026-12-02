@@ -1,6 +1,6 @@
 # Osmund Energi for Home Assistant
 
-*[Læs på dansk](https://github.com/alrekr/OsmundEnergyHomeAssistantPlugin/blob/main/README.da.md)*
+*[Læs på dansk](https://github.com/alrekr/hass-osmund/blob/main/README.da.md)*
 
 Home Assistant integration for the Danish electricity provider **Osmund Energi**, powered by the official [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
 
@@ -10,12 +10,12 @@ Home Assistant integration for the Danish electricity provider **Osmund Energi**
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alrekr&repository=OsmundEnergyHomeAssistantPlugin&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alrekr&repository=hass-osmund&category=integration)
 
 Or add it manually in the **Home Assistant Marketplace** (or **HACS** on Home Assistant < 2026.11):
 
 1. Open **Marketplace** (or **HACS**) in Home Assistant.
-2. Select **Add from link** (or **Custom repositories**) and enter `alrekr/OsmundEnergyHomeAssistantPlugin` with category **Integration**.
+2. Select **Add from link** (or **Custom repositories**) and enter `alrekr/hass-osmund` with category **Integration**.
 3. Download **Osmund Energi** and restart Home Assistant if prompted.
 <!-- ha-marketplace:exclude-end -->
 

@@ -60,7 +60,7 @@ def fetch_openapi(url: str = OPENAPI_URL, *, timeout: int = 20) -> bytes:
         url,
         headers={
             "Accept": "application/yaml, text/yaml, text/plain, */*",
-            "User-Agent": "OsmundEnergyHomeAssistantPlugin-OpenAPI-Watch",
+            "User-Agent": "hass-osmund-openapi-watch",
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as response:

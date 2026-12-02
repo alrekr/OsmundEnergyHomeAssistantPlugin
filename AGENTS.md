@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding assistants and contributors working in this repository (`alrekr/OsmundEnergyHomeAssistantPlugin`).
+Guidance for AI coding assistants and contributors working in this repository (`alrekr/hass-osmund`).
 
 ## Project Overview
 
