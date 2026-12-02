@@ -8,6 +8,7 @@ from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
@@ -157,9 +158,32 @@ async def _async_update_listener(
 
 async def async_unload_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> bool:
     """Unload an Osmund Energi config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return bool(await hass.config_entries.async_unload_platforms(entry, PLATFORMS))
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> None:
     """Clean up repair issues when a config entry is removed."""
     ir.async_delete_issue(hass, DOMAIN, key_expiry_issue_id(entry.entry_id))
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    config_entry: OsmundConfigEntry,
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Allow manual removal of location devices that are no longer active."""
+    account_identifier = (DOMAIN, f"account_{config_entry.entry_id}")
+    if account_identifier in device_entry.identifiers:
+        return False
+
+    runtime = getattr(config_entry, "runtime_data", None)
+    if runtime is None or runtime.account_coordinator.data is None:
+        return True
+
+    active_location_ids = {
+        loc.id for loc in runtime.account_coordinator.open_locations
+    }
+    return not any(
+        domain == DOMAIN and identifier in active_location_ids
+        for domain, identifier in device_entry.identifiers
+    )

@@ -185,6 +185,29 @@ def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
             "ConfigEntryNotReady": _ConfigEntryNotReady,
         },
     )
+    class _FakeDeviceRegistry:
+        def __init__(self) -> None:
+            self.devices: dict[str, Any] = {}
+            self.removed: list[str] = []
+
+        def async_remove_device(self, device_id: str) -> None:
+            self.removed.append(device_id)
+            self.devices.pop(device_id, None)
+
+    dr_mod = _register(
+        "homeassistant.helpers.device_registry",
+        {
+            "DeviceEntry": object,
+            "DeviceEntryType": types.SimpleNamespace(SERVICE="service"),
+            "DeviceInfo": dict,
+            "async_get": lambda hass: getattr(
+                hass, "_device_registry", _FakeDeviceRegistry()
+            ),
+            "async_entries_for_config_entry": lambda reg, entry_id: list(
+                reg.devices.values()
+            ),
+        },
+    )
     ir_mod = _register(
         "homeassistant.helpers.issue_registry",
         {
@@ -197,7 +220,7 @@ def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
     )
     _register(
         "homeassistant.helpers",
-        {"issue_registry": ir_mod},
+        {"device_registry": dr_mod, "issue_registry": ir_mod},
     )
     _register(
         "homeassistant.helpers.update_coordinator",
@@ -1276,5 +1299,264 @@ def test_key_expiry_repair_issue_lifecycle() -> None:
         coord.update_key_expiry_issue(object(), entry, fresh_key, now_utc)
         assert len(created) == 1
         assert deleted == [("osmund_energi", "api_key_expiring_entry-1")]
+    finally:
+        _restore_modules(saved)
+
+
+def test_icons_json_valid_and_aligned_with_translations() -> None:
+    """Validate icons.json keys, state mappings, and mdi: icon prefixes."""
+    icons_path = INTEGRATION_DIR / "icons.json"
+    assert icons_path.exists()
+    icons = json.loads(icons_path.read_text(encoding="utf-8"))
+    en = json.loads(
+        (INTEGRATION_DIR / "translations" / "en.json").read_text(encoding="utf-8")
+    )
+
+    en_sensors = en["entity"]["sensor"]
+    icon_sensors = icons["entity"]["sensor"]
+    assert icon_sensors
+
+    for key, spec in icon_sensors.items():
+        assert key in en_sensors, f"Unknown sensor key in icons.json: {key}"
+        assert spec["default"].startswith("mdi:")
+        if "state" in spec:
+            assert set(spec["state"]) == set(en_sensors[key]["state"])
+            for state_icon in spec["state"].values():
+                assert state_icon.startswith("mdi:")
+
+    icon_services = icons["services"]
+    assert set(icon_services) == set(en["services"])
+    for svc_spec in icon_services.values():
+        assert isinstance(svc_spec, dict)
+        assert svc_spec["service"].startswith("mdi:")
+
+
+def test_sensor_declares_parallel_updates_zero() -> None:
+    """Ensure sensor.py sets PARALLEL_UPDATES = 0 (Silver quality scale)."""
+    sensor_ast = ast.parse(
+        (INTEGRATION_DIR / "sensor.py").read_text(encoding="utf-8")
+    )
+    found = False
+    for node in sensor_ast.body:
+        if (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(t, ast.Name) and t.id == "PARALLEL_UPDATES"
+                for t in node.targets
+            )
+            and isinstance(node.value, ast.Constant)
+            and node.value.value == 0
+        ):
+            found = True
+    assert found, "sensor.py must define PARALLEL_UPDATES = 0"
+
+
+async def test_async_remove_config_entry_device() -> None:
+    """Allow removing stale/inactive location devices while protecting active ones."""
+    saved = _install_minimal_ha_stubs()
+    try:
+        for mod_name in (
+            "homeassistant.config_entries",
+            "homeassistant.helpers.aiohttp_client",
+            "homeassistant.helpers.config_validation",
+            "homeassistant.helpers.typing",
+        ):
+            if mod_name not in saved:
+                saved[mod_name] = sys.modules.get(mod_name)
+
+        class _StubConfigEntry:
+            def __class_getitem__(cls, _item: Any) -> type[Any]:
+                return cls
+
+        ce_mod = types.ModuleType("homeassistant.config_entries")
+        ce_mod.ConfigEntry = _StubConfigEntry  # type: ignore[attr-defined]
+        sys.modules["homeassistant.config_entries"] = ce_mod
+        sys.modules["homeassistant.const"].Platform = types.SimpleNamespace(  # type: ignore[attr-defined]
+            SENSOR="sensor"
+        )
+        aio_mod = types.ModuleType("homeassistant.helpers.aiohttp_client")
+        aio_mod.async_get_clientsession = lambda hass: None  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.aiohttp_client"] = aio_mod
+        cv_mod = types.ModuleType("homeassistant.helpers.config_validation")
+        cv_mod.config_entry_only_config_schema = lambda domain: domain  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.config_validation"] = cv_mod
+        typing_mod = types.ModuleType("homeassistant.helpers.typing")
+        typing_mod.ConfigType = dict  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.typing"] = typing_mod
+
+        pkg_name = "osmund_stub_pkg"
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [str(INTEGRATION_DIR)]
+        sys.modules[pkg_name] = pkg
+        _load_pkg_modules("const", "api")
+
+        coord_stub = types.ModuleType(f"{pkg_name}.coordinator")
+        coord_stub.OsmundAccountCoordinator = object  # type: ignore[attr-defined]
+        coord_stub.OsmundPriceCoordinator = object  # type: ignore[attr-defined]
+        coord_stub.RateLimitGate = object  # type: ignore[attr-defined]
+        coord_stub.key_expiry_issue_id = lambda eid: f"api_key_expiring_{eid}"  # type: ignore[attr-defined]
+        sys.modules[f"{pkg_name}.coordinator"] = coord_stub
+
+        svc_stub = types.ModuleType(f"{pkg_name}.services")
+        svc_stub.async_register_services = lambda hass: None  # type: ignore[attr-defined]
+        sys.modules[f"{pkg_name}.services"] = svc_stub
+
+        init_spec = importlib.util.spec_from_file_location(
+            f"{pkg_name}.__init__", INTEGRATION_DIR / "__init__.py"
+        )
+        assert init_spec is not None and init_spec.loader is not None
+        init_mod = importlib.util.module_from_spec(init_spec)
+        sys.modules[f"{pkg_name}.__init__"] = init_mod
+        init_spec.loader.exec_module(init_mod)
+
+        active_loc = types.SimpleNamespace(id="loc-active")
+        acct_coord = types.SimpleNamespace(
+            data=types.SimpleNamespace(locations={"loc-active": active_loc}),
+            open_locations=[active_loc],
+        )
+        entry = types.SimpleNamespace(
+            entry_id="entry-1",
+            runtime_data=types.SimpleNamespace(account_coordinator=acct_coord),
+        )
+
+        # Account device cannot be removed manually
+        acct_dev = types.SimpleNamespace(
+            identifiers={("osmund_energi", "account_entry-1")}
+        )
+        assert (
+            await init_mod.async_remove_config_entry_device(object(), entry, acct_dev)
+            is False
+        )
+
+        # Active open location device cannot be removed manually
+        active_dev = types.SimpleNamespace(
+            identifiers={("osmund_energi", "loc-active")}
+        )
+        assert (
+            await init_mod.async_remove_config_entry_device(object(), entry, active_dev)
+            is False
+        )
+
+        # Closed/removed location device can be removed manually
+        stale_dev = types.SimpleNamespace(
+            identifiers={("osmund_energi", "loc-closed")}
+        )
+        assert (
+            await init_mod.async_remove_config_entry_device(object(), entry, stale_dev)
+            is True
+        )
+    finally:
+        _restore_modules(saved)
+
+
+def test_stale_location_device_pruning() -> None:
+    """Prune location devices removed from account while preserving account & active."""
+    saved = _install_minimal_ha_stubs()
+    try:
+        for mod_name in (
+            "homeassistant.components.sensor",
+            "homeassistant.helpers.entity_platform",
+            "homeassistant.helpers.event",
+        ):
+            if mod_name not in saved:
+                saved[mod_name] = sys.modules.get(mod_name)
+
+        const_mod = sys.modules["homeassistant.const"]
+        const_mod.EntityCategory = types.SimpleNamespace(DIAGNOSTIC="diagnostic")  # type: ignore[attr-defined]
+        const_mod.UnitOfPower = types.SimpleNamespace(KILO_WATT="kW")  # type: ignore[attr-defined]
+
+        sensor_base = types.ModuleType("homeassistant.components.sensor")
+        sensor_base.SensorDeviceClass = types.SimpleNamespace(  # type: ignore[attr-defined]
+            TIMESTAMP="timestamp",
+            ENERGY="energy",
+            POWER="power",
+            MONETARY="monetary",
+            DATE="date",
+            ENUM="enum",
+        )
+        sensor_base.SensorStateClass = types.SimpleNamespace(MEASUREMENT="measurement")  # type: ignore[attr-defined]
+        sensor_base.SensorEntity = object  # type: ignore[attr-defined]
+
+        @dataclass(frozen=True, kw_only=True)
+        class _SensorEntityDescription:
+            key: str
+            translation_key: str | None = None
+            device_class: Any = None
+            state_class: Any = None
+            native_unit_of_measurement: Any = None
+            suggested_display_precision: int | None = None
+            entity_category: Any = None
+            entity_registry_enabled_default: bool = True
+            options: list[str] | None = None
+
+        sensor_base.SensorEntityDescription = _SensorEntityDescription  # type: ignore[attr-defined]
+        sys.modules["homeassistant.components.sensor"] = sensor_base
+
+        ep_mod = types.ModuleType("homeassistant.helpers.entity_platform")
+        ep_mod.AddConfigEntryEntitiesCallback = Any  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.entity_platform"] = ep_mod
+
+        ev_mod = types.ModuleType("homeassistant.helpers.event")
+        ev_mod.async_track_time_change = lambda *args, **kwargs: (lambda: None)  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.event"] = ev_mod
+
+        uc_mod = sys.modules["homeassistant.helpers.update_coordinator"]
+
+        class _CoordinatorEntity:
+            def __class_getitem__(cls, _item: Any) -> type[Any]:
+                return cls
+
+            def __init__(self, coordinator: Any) -> None:
+                self.coordinator = coordinator
+
+        uc_mod.CoordinatorEntity = _CoordinatorEntity  # type: ignore[attr-defined]
+
+        mods = _load_pkg_modules("const", "api", "statistics", "coordinator", "sensor")
+        sensor_mod = mods["sensor"]
+
+        class _DeviceReg:
+            def __init__(self, devices: list[Any]) -> None:
+                self.devices = {d.id: d for d in devices}
+                self.removed: list[str] = []
+
+            def async_remove_device(self, device_id: str) -> None:
+                self.removed.append(device_id)
+                self.devices.pop(device_id, None)
+
+        reg = _DeviceReg(
+            [
+                types.SimpleNamespace(
+                    id="dev-acct",
+                    identifiers={("osmund_energi", "account_entry-1")},
+                ),
+                types.SimpleNamespace(
+                    id="dev-active",
+                    identifiers={("osmund_energi", "loc-1")},
+                ),
+                types.SimpleNamespace(
+                    id="dev-stale",
+                    identifiers={("osmund_energi", "loc-gone")},
+                ),
+            ]
+        )
+        hass = types.SimpleNamespace(_device_registry=reg)
+        entry = types.SimpleNamespace(entry_id="entry-1")
+
+        # Failed update must NOT prune anything
+        failed_coord = types.SimpleNamespace(
+            last_update_success=False,
+            data=types.SimpleNamespace(locations={"loc-1": object()}),
+        )
+        sensor_mod._async_prune_stale_location_devices(hass, entry, failed_coord)
+        assert reg.removed == []
+
+        # Successful update prunes only loc-gone, keeping account and loc-1
+        ok_coord = types.SimpleNamespace(
+            last_update_success=True,
+            data=types.SimpleNamespace(locations={"loc-1": object()}),
+        )
+        sensor_mod._async_prune_stale_location_devices(hass, entry, ok_coord)
+        assert reg.removed == ["dev-stale"]
+        assert set(reg.devices) == {"dev-acct", "dev-active"}
     finally:
         _restore_modules(saved)

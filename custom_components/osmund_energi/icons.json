@@ -1,0 +1,84 @@
+{
+  "entity": {
+    "sensor": {
+      "current_price": {
+        "default": "mdi:cash"
+      },
+      "current_price_ex_vat": {
+        "default": "mdi:cash"
+      },
+      "current_spot_price": {
+        "default": "mdi:chart-line"
+      },
+      "current_tariff": {
+        "default": "mdi:transmission-tower"
+      },
+      "next_price": {
+        "default": "mdi:arrow-right-circle-outline"
+      },
+      "today_min_price": {
+        "default": "mdi:trending-down"
+      },
+      "today_min_price_at": {
+        "default": "mdi:clock-check-outline"
+      },
+      "today_max_price": {
+        "default": "mdi:trending-up"
+      },
+      "today_avg_price": {
+        "default": "mdi:chart-bar"
+      },
+      "tomorrow_min_price": {
+        "default": "mdi:trending-down"
+      },
+      "tomorrow_max_price": {
+        "default": "mdi:trending-up"
+      },
+      "tomorrow_avg_price": {
+        "default": "mdi:chart-bar"
+      },
+      "supply_state": {
+        "default": "mdi:transmission-tower",
+        "state": {
+          "active": "mdi:transmission-tower",
+          "upcoming": "mdi:clock-outline",
+          "pending": "mdi:timer-sand",
+          "ended": "mdi:transmission-tower-off"
+        }
+      },
+      "plus_status": {
+        "default": "mdi:star-outline",
+        "state": {
+          "included": "mdi:star-check",
+          "active": "mdi:star",
+          "trial": "mdi:star-half-full",
+          "none": "mdi:star-off-outline"
+        }
+      },
+      "meter_resolution": {
+        "default": "mdi:clock-outline",
+        "state": {
+          "quarter_hourly": "mdi:clock-time-three-outline",
+          "hourly": "mdi:clock-time-twelve-outline"
+        }
+      },
+      "latest_invoice_total": {
+        "default": "mdi:file-document-outline"
+      },
+      "outstanding_balance": {
+        "default": "mdi:scale-balance"
+      },
+      "next_invoice_due_date": {
+        "default": "mdi:calendar-clock"
+      },
+      "api_key_expires_at": {
+        "default": "mdi:key-outline"
+      }
+    }
+  },
+  "services": {
+    "get_prices": {
+      "service": "mdi:chart-line"
+    }
+  }
+}

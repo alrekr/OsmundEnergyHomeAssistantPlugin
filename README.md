@@ -73,9 +73,43 @@ Consumption data is **not real-time** — meter readings are collected by your l
 
 *(Tip: You can find the exact statistic IDs for each location in **Download diagnostics**.)*
 
+## Automation examples
+
+### Start an appliance at the cheapest time today
+
+Trigger directly from the `Lowest price time today` timestamp sensor:
+
+```yaml
+alias: "Run dishwasher at cheapest electricity price"
+triggers:
+  - trigger: time
+    at: sensor.home_lowest_price_time_today
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.dishwasher
+```
+
+### Fetch tomorrow's full price curve (`osmund_energi.get_prices`)
+
+Read cached hourly or quarter-hourly intervals (0 extra API calls when cached) into a response variable for custom scheduling or notifications:
+
+```yaml
+action: osmund_energi.get_prices
+data:
+  day: both
+response_variable: osmund_prices
+```
+
 ## Privacy
 
 This integration collects **no telemetry, analytics, or usage metrics** of any kind. It communicates solely with Osmund Energi's official API (`https://api.osmundenergi.dk`) using your personal API key stored locally by Home Assistant. Diagnostics and debug logs are only generated locally when you explicitly download them.
+
+## Removing the integration
+
+1. Go to **Settings → Devices & services → Osmund Energi**.
+2. Open the **⋮** menu on the integration entry and select **Delete** (this removes the stored API key, entities, and any active expiry repair issue).
+3. *(Optional)* Remove the repository in **Settings → Marketplace** (or **HACS**) and revoke the API key on [Osmund Energi – My page](https://osmundenergi.dk/min-side#api).
 
 ## Troubleshooting
 
@@ -110,6 +144,7 @@ Install dependencies with [`uv`](https://docs.astral.sh/uv/):
 ```sh
 uv sync
 uv run ruff check .
+uv run mypy custom_components/osmund_energi scripts
 uv run pytest
 ```
 

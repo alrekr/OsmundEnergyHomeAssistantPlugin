@@ -65,7 +65,7 @@ STEP_REAUTH_DATA_SCHEMA = vol.Schema(
 )
 
 
-class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
+class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
     """Handle a config flow for Osmund Energi."""
 
     VERSION = 1

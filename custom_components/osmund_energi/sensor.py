@@ -14,6 +14,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
@@ -21,7 +22,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import OsmundConfigEntry
 from .api import (
+    KeyDetails,
     Location,
+    PriceInterval,
     find_next_interval,
     parse_iso_date,
     parse_iso_datetime,
@@ -44,6 +47,8 @@ from .coordinator import (
     OsmundPriceCoordinator,
     danish_now,
 )
+
+PARALLEL_UPDATES = 0
 
 PLAN_DISPLAY_NAMES = {
     "osmund_rolig": "Osmund Rolig",
@@ -119,7 +124,7 @@ class OsmundAccountSensorDescription(SensorEntityDescription):
     required_scope: str | None = None
 
 
-def _current_interval(prices: LocationPrices, now: datetime):
+def _current_interval(prices: LocationPrices, now: datetime) -> PriceInterval | None:
     if prices.today is None:
         return None
     return prices.today.interval_at(now)
@@ -541,7 +546,7 @@ def _build_location_entities(
     location: Location,
     account_coordinator: OsmundAccountCoordinator,
     price_coordinator: OsmundPriceCoordinator,
-    key_details: Any,
+    key_details: KeyDetails,
 ) -> list[SensorEntity]:
     """Build price and location sensors for a single open Osmund location."""
     entities: list[SensorEntity] = []
@@ -559,6 +564,39 @@ def _build_location_entities(
                 OsmundLocationSensor(account_coordinator, location, loc_desc)
             )
     return entities
+
+
+@callback
+def _async_prune_stale_location_devices(
+    hass: HomeAssistant,
+    entry: OsmundConfigEntry,
+    account_coordinator: OsmundAccountCoordinator,
+) -> None:
+    """Remove location devices that are no longer returned by the Osmund account."""
+    if not account_coordinator.last_update_success or account_coordinator.data is None:
+        return
+
+    current_location_ids = set(account_coordinator.data.locations)
+    account_identifier = (DOMAIN, f"account_{entry.entry_id}")
+    device_reg = dr.async_get(hass)
+
+    for device_entry in dr.async_entries_for_config_entry(device_reg, entry.entry_id):
+        if account_identifier in device_entry.identifiers:
+            continue
+        osmund_ids = [
+            identifier
+            for domain, identifier in device_entry.identifiers
+            if domain == DOMAIN
+        ]
+        if not osmund_ids:
+            continue
+        if not any(loc_id in current_location_ids for loc_id in osmund_ids):
+            _LOGGER.info(
+                "Removing stale Osmund Energi location device %s "
+                "(no longer on account)",
+                osmund_ids[0],
+            )
+            device_reg.async_remove_device(device_entry.id)
 
 
 async def async_setup_entry(
@@ -592,10 +630,13 @@ async def async_setup_entry(
             )
 
     async_add_entities(entities)
+    _async_prune_stale_location_devices(hass, entry, account_coordinator)
 
     @callback
-    def _handle_new_locations() -> None:
-        """Add devices & sensors automatically when new locations gain API access."""
+    def _handle_location_updates() -> None:
+        """Add new open locations and prune devices removed from the account."""
+        _async_prune_stale_location_devices(hass, entry, account_coordinator)
+
         new_locations = [
             loc
             for loc in account_coordinator.open_locations
@@ -621,7 +662,9 @@ async def async_setup_entry(
         if key_details.has_scope(SCOPE_PRICES_READ):
             hass.async_create_task(price_coordinator.async_request_refresh())
 
-    entry.async_on_unload(account_coordinator.async_add_listener(_handle_new_locations))
+    entry.async_on_unload(
+        account_coordinator.async_add_listener(_handle_location_updates)
+    )
 
     if key_details.has_scope(SCOPE_PRICES_READ):
 
@@ -644,6 +687,7 @@ async def async_setup_entry(
 class OsmundPriceSensor(CoordinatorEntity[OsmundPriceCoordinator], SensorEntity):
     """Electricity price sensor backed by OsmundPriceCoordinator."""
 
+    coordinator: OsmundPriceCoordinator
     entity_description: OsmundPriceSensorDescription
     _attr_has_entity_name = True
 
@@ -668,7 +712,7 @@ class OsmundPriceSensor(CoordinatorEntity[OsmundPriceCoordinator], SensorEntity)
     @property
     def available(self) -> bool:
         """Return True when price data for this location is loaded."""
-        return super().available and self._location_prices is not None
+        return bool(super().available) and self._location_prices is not None
 
     @property
     def native_value(self) -> float | datetime | None:
@@ -682,6 +726,7 @@ class OsmundPriceSensor(CoordinatorEntity[OsmundPriceCoordinator], SensorEntity)
 class OsmundLocationSensor(CoordinatorEntity[OsmundAccountCoordinator], SensorEntity):
     """Per-location metered/diagnostic sensor backed by OsmundAccountCoordinator."""
 
+    coordinator: OsmundAccountCoordinator
     entity_description: OsmundLocationSensorDescription
     _attr_has_entity_name = True
 
@@ -707,7 +752,7 @@ class OsmundLocationSensor(CoordinatorEntity[OsmundAccountCoordinator], SensorEn
     def available(self) -> bool:
         """Return True when the location is present and has open API access."""
         loc = self._location
-        return super().available and loc is not None and loc.has_api_access
+        return bool(super().available) and loc is not None and loc.has_api_access
 
     @property
     def native_value(self) -> float | str | date | datetime | None:
@@ -731,6 +776,7 @@ class OsmundLocationSensor(CoordinatorEntity[OsmundAccountCoordinator], SensorEn
 class OsmundAccountSensor(CoordinatorEntity[OsmundAccountCoordinator], SensorEntity):
     """Account-level sensor backed by OsmundAccountCoordinator."""
 
+    coordinator: OsmundAccountCoordinator
     entity_description: OsmundAccountSensorDescription
     _attr_has_entity_name = True
 

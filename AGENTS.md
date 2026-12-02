@@ -59,6 +59,7 @@ Run all checks before committing or pushing:
 
 ```sh
 uv run ruff check .
+uv run mypy custom_components/osmund_energi scripts
 uv run pytest
 python3 scripts/check_secrets.py
 ```

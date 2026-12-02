@@ -71,9 +71,43 @@ Forbrugsdata er **ikke i realtid** — måledata indsamles af dit lokale netsels
 
 *(Tip: Du kan se de præcise statistik-ID'er for hver lokation under **Download diagnostik**.)*
 
+## Eksempler på automatiseringer
+
+### Start et apparat på dagens billigste tidspunkt
+
+Udløs direkte fra tidspunkt-sensoren `Tidspunkt for laveste pris i dag`:
+
+```yaml
+alias: "Start opvaskemaskine ved laveste elpris"
+triggers:
+  - trigger: time
+    at: sensor.hjem_tidspunkt_for_laveste_pris_i_dag
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.dishwasher
+```
+
+### Hent hele priskurven for i dag og i morgen (`osmund_energi.get_prices`)
+
+Læs cachelagrede time- eller kvartersintervaller (0 ekstra API-kald når de allerede er cachet) ind i en svarvariabel til planlægning eller notifikationer:
+
+```yaml
+action: osmund_energi.get_prices
+data:
+  day: both
+response_variable: osmund_prices
+```
+
 ## Privatliv
 
 Denne integration indsamler **ingen telemetri, analyse- eller brugsdata** af nogen art. Den kommunikerer udelukkende med Osmund Energis officielle API (`https://api.osmundenergi.dk`) med din personlige API-nøgle, som gemmes lokalt i Home Assistant. Diagnostik og fejlfindingslogs oprettes kun lokalt, når du selv vælger at downloade dem.
+
+## Fjern integrationen
+
+1. Gå til **Indstillinger → Enheder og tjenester → Osmund Energi**.
+2. Åbn **⋮**-menuen på integrationsposten, og vælg **Slet** (dette fjerner den gemte API-nøgle, entiteter og eventuelle aktive udløbsadvarsler).
+3. *(Valgfrit)* Fjern repositoriet under **Indstillinger → Marketplace** (eller **HACS**), og tilbagekald API-nøglen på [Osmund Energi – Min side](https://osmundenergi.dk/min-side#api).
 
 ## Fejlfinding
 

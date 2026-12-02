@@ -147,7 +147,7 @@ def _make_metadata(
     except (ImportError, TypeError):
         from homeassistant.components.recorder.models import StatisticMetaData
 
-        return StatisticMetaData(  # type: ignore[call-arg]
+        return StatisticMetaData(
             has_mean=False,
             has_sum=True,
             name=name,
@@ -161,7 +161,7 @@ def _stat_start_to_utc(raw_start: float | int | datetime) -> datetime:
     """Convert a recorder statistic `start` value (unix float or datetime) to UTC."""
     if isinstance(raw_start, datetime):
         return raw_start.astimezone(UTC)
-    return dt_util.utc_from_timestamp(float(raw_start))
+    return datetime.fromtimestamp(float(raw_start), tz=UTC)
 
 
 async def async_get_last_statistic_utc(
@@ -263,7 +263,7 @@ async def async_import_consumption_statistics(
         unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         unit_class="energy",
     )
-    stats: list[StatisticData] = rows  # type: ignore[assignment]
+    stats: list[StatisticData] = rows
     async_add_external_statistics(hass, metadata, stats)
     _LOGGER.debug(
         "Imported %d hourly consumption statistics for %s (%s)",
@@ -317,7 +317,7 @@ async def async_import_cost_statistics(
         unit_of_measurement=CURRENCY_DKK,
         unit_class=None,
     )
-    stats: list[StatisticData] = rows  # type: ignore[assignment]
+    stats: list[StatisticData] = rows
     async_add_external_statistics(hass, metadata, stats)
     _LOGGER.debug(
         "Imported %d daily cost statistics for %s (%s)",

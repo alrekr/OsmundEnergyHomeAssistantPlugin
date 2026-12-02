@@ -1,7 +1,7 @@
 """Diagnostics support for Osmund Energi."""
 
 from dataclasses import asdict
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_API_KEY
@@ -170,4 +170,4 @@ async def async_get_config_entry_diagnostics(
         "invoices": invoices_summary,
     }
 
-    return async_redact_data(payload, to_redact)
+    return cast(dict[str, Any], async_redact_data(payload, to_redact))

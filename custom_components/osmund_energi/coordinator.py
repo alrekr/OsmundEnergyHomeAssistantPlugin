@@ -3,7 +3,7 @@
 import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -111,7 +111,7 @@ def update_key_expiry_issue(
 def danish_now() -> datetime:
     """Return the current time in Danish timezone (Europe/Copenhagen)."""
     tz = dt_util.get_time_zone(DANISH_TZ_NAME) or dt_util.DEFAULT_TIME_ZONE
-    return dt_util.now(tz)
+    return cast(datetime, dt_util.now(tz))
 
 
 @dataclass(slots=True)
@@ -182,6 +182,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
     """Poll /locations and cursor-gated consumption, standby, costs & invoices."""
 
     config_entry: "OsmundConfigEntry"
+    data: AccountData | None
 
     def __init__(
         self,
@@ -695,6 +696,7 @@ class OsmundPriceCoordinator(DataUpdateCoordinator[dict[str, LocationPrices]]):
     """Fetches & caches today and tomorrow electricity prices with minimal API calls."""
 
     config_entry: "OsmundConfigEntry"
+    data: dict[str, LocationPrices] | None
 
     def __init__(
         self,
