@@ -19,6 +19,13 @@
         "data": {
           "api_key": "API-nøgle"
         }
+      },
+      "reconfigure": {
+        "title": "Omkonfigurer Osmund Energi",
+        "description": "Udskift din Osmund Energi API-nøgle med en ny nøgle for den samme konto fra Min side ({api_url}).",
+        "data": {
+          "api_key": "API-nøgle"
+        }
       }
     },
     "error": {
@@ -28,8 +35,10 @@
       "unknown": "Der opstod en uventet fejl."
     },
     "abort": {
-      "already_configured": "Denne Osmund Energi API-nøgle er allerede konfigureret.",
-      "reauth_successful": "Gengodkendelse lykkedes."
+      "already_configured": "Denne Osmund Energi-konto er allerede konfigureret.",
+      "reauth_successful": "Gengodkendelse lykkedes.",
+      "reconfigure_successful": "Omkonfiguration lykkedes.",
+      "wrong_account": "API-nøglen tilhører en anden Osmund Energi-konto."
     }
   },
   "options": {

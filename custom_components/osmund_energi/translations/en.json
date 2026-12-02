@@ -19,6 +19,13 @@
         "data": {
           "api_key": "API key"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Osmund Energi",
+        "description": "Replace your Osmund Energi API key with a new key for the same account from My page ({api_url}).",
+        "data": {
+          "api_key": "API key"
+        }
       }
     },
     "error": {
@@ -28,8 +35,10 @@
       "unknown": "Unexpected error occurred."
     },
     "abort": {
-      "already_configured": "This Osmund Energi API key is already configured.",
-      "reauth_successful": "Reauthentication was successful."
+      "already_configured": "This Osmund Energi account is already configured.",
+      "reauth_successful": "Reauthentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful.",
+      "wrong_account": "The API key belongs to a different Osmund Energi account."
     }
   },
   "options": {

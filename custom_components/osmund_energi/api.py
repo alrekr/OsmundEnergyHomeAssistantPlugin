@@ -160,12 +160,18 @@ class Amount:
 
 @dataclass(frozen=True, slots=True)
 class KeyDetails:
-    """Metadata about the active API key from GET /api/v1/me."""
+    """Metadata about the active API key and account from GET /api/v1/me."""
 
     name: str
     prefix: str
     scopes: tuple[str, ...]
     expires_at: str
+    account_id: str | None = None
+
+    @property
+    def unique_id(self) -> str:
+        """Return the stable account UUID when available, else the key prefix."""
+        return self.account_id or self.prefix
 
     def has_scope(self, scope: str) -> bool:
         """Return True if the API key includes the given scope."""
@@ -179,11 +185,19 @@ class KeyDetails:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self:
         key = data.get("key", data)
+        account = data.get("account")
+        raw_account_id = account.get("id") if isinstance(account, dict) else None
+        account_id = (
+            raw_account_id.strip()
+            if isinstance(raw_account_id, str) and raw_account_id.strip()
+            else None
+        )
         return cls(
             name=str(key["name"]),
             prefix=str(key["prefix"]),
             scopes=tuple(str(s) for s in key.get("scopes", ())),
             expires_at=str(key["expiresAt"]),
+            account_id=account_id,
         )
 
 

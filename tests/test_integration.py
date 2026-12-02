@@ -86,6 +86,10 @@ def test_translations_cover_all_sensor_keys_and_selectors() -> None:
 
     assert _collect_keys(da_translations) == _collect_keys(translations)
     assert "{api_url}" in da_translations["config"]["step"]["user"]["description"]
+    assert "{api_url}" in translations["config"]["step"]["reconfigure"]["description"]
+    assert (
+        "{api_url}" in da_translations["config"]["step"]["reconfigure"]["description"]
+    )
 
 
 def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
@@ -731,3 +735,355 @@ def test_brand_icons_present_and_valid_png() -> None:
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         width, height = struct.unpack(">II", data[16:24])
         assert (width, height) == (expected_size, expected_size)
+
+
+async def test_config_flow_account_id_reauth_and_reconfigure() -> None:
+    """Verify user, reauth, and reconfigure flows enforce account.id ownership."""
+    import pytest
+
+    saved = _install_minimal_ha_stubs()
+    try:
+        for mod_name in (
+            "voluptuous",
+            "homeassistant.config_entries",
+            "homeassistant.helpers.aiohttp_client",
+            "homeassistant.helpers.selector",
+        ):
+            if mod_name not in saved:
+                saved[mod_name] = sys.modules.get(mod_name)
+
+        class _AbortFlow(Exception):
+            def __init__(self, reason: str) -> None:
+                super().__init__(reason)
+                self.reason = reason
+
+        class _StubConfigFlow:
+            def __init_subclass__(cls, *, domain: str = "", **kwargs: Any) -> None:
+                super().__init_subclass__(**kwargs)
+
+            def __init__(self) -> None:
+                self.hass = None
+                self._unique_id: str | None = None
+                self._configured_ids: set[str] = set()
+                self._target_entry: Any = None
+
+            async def async_set_unique_id(self, unique_id: str | None) -> None:
+                self._unique_id = unique_id
+
+            def _abort_if_unique_id_configured(self) -> None:
+                if self._unique_id in self._configured_ids:
+                    raise _AbortFlow("already_configured")
+
+            def _abort_if_unique_id_mismatch(self, *, reason: str) -> None:
+                if self._unique_id != self._target_entry.unique_id:
+                    raise _AbortFlow(reason)
+
+            def _get_reauth_entry(self) -> Any:
+                return self._target_entry
+
+            def _get_reconfigure_entry(self) -> Any:
+                return self._target_entry
+
+            def async_create_entry(
+                self, *, title: str, data: dict[str, Any], options: dict[str, Any]
+            ) -> dict[str, Any]:
+                return {
+                    "type": "create_entry",
+                    "title": title,
+                    "data": data,
+                    "options": options,
+                    "unique_id": self._unique_id,
+                }
+
+            def async_update_reload_and_abort(
+                self,
+                entry: Any,
+                *,
+                unique_id: str | None = None,
+                data_updates: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                return {
+                    "type": "abort",
+                    "entry": entry,
+                    "unique_id": unique_id,
+                    "data_updates": data_updates,
+                }
+
+            def async_show_form(self, **kwargs: Any) -> dict[str, Any]:
+                return {"type": "form", **kwargs}
+
+        class _StubOptionsFlow:
+            pass
+
+        vol_mod = types.ModuleType("voluptuous")
+        vol_mod.Schema = lambda schema: schema  # type: ignore[attr-defined]
+        vol_mod.Required = lambda key, default=None: key  # type: ignore[attr-defined]
+        vol_mod.Optional = lambda key, default=None: key  # type: ignore[attr-defined]
+        sys.modules["voluptuous"] = vol_mod
+
+        ce_mod = types.ModuleType("homeassistant.config_entries")
+        ce_mod.ConfigEntry = object  # type: ignore[attr-defined]
+        ce_mod.ConfigFlow = _StubConfigFlow  # type: ignore[attr-defined]
+        ce_mod.ConfigFlowResult = dict  # type: ignore[attr-defined]
+        ce_mod.OptionsFlow = _StubOptionsFlow  # type: ignore[attr-defined]
+        sys.modules["homeassistant.config_entries"] = ce_mod
+
+        aio_mod = types.ModuleType("homeassistant.helpers.aiohttp_client")
+        aio_mod.async_get_clientsession = lambda hass: None  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.aiohttp_client"] = aio_mod
+
+        sel_mod = types.ModuleType("homeassistant.helpers.selector")
+        sel_mod.BooleanSelector = lambda *a, **kw: None  # type: ignore[attr-defined]
+        sel_mod.SelectSelector = lambda *a, **kw: None  # type: ignore[attr-defined]
+        sel_mod.SelectSelectorConfig = lambda *a, **kw: None  # type: ignore[attr-defined]
+        sel_mod.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown")  # type: ignore[attr-defined]
+        sel_mod.TextSelector = lambda *a, **kw: None  # type: ignore[attr-defined]
+        sel_mod.TextSelectorConfig = lambda *a, **kw: None  # type: ignore[attr-defined]
+        sel_mod.TextSelectorType = types.SimpleNamespace(PASSWORD="password")  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.selector"] = sel_mod
+
+        mods = _load_pkg_modules("const", "api", "config_flow")
+        api = mods["api"]
+        cf = mods["config_flow"]
+
+        open_loc = api.Location.from_dict(
+            {
+                "id": "loc-1",
+                "label": "Hjem",
+                "priceArea": "DK1",
+                "state": "active",
+                "plan": "osmund_rolig",
+                "apiAccess": "open",
+                "plus": {"status": "included", "trialEndsOn": None, "endsOn": None},
+                "consumptionThrough": None,
+                "meterResolution": "PT1H",
+                "ratedThrough": None,
+            }
+        )
+        acct_a_key1 = api.KeyDetails(
+            name="Key 1",
+            prefix="osm_first111",
+            scopes=("prices:read",),
+            expires_at="2027-11-16T09:12:00+01:00",
+            account_id="94d922d1-fcc9-5571-b97c-e7e7d1aca4c7",
+        )
+        acct_a_key2 = api.KeyDetails(
+            name="Key 2",
+            prefix="osm_second22",
+            scopes=("prices:read",),
+            expires_at="2028-01-01T00:00:00+01:00",
+            account_id="94d922d1-fcc9-5571-b97c-e7e7d1aca4c7",
+        )
+        acct_b_key = api.KeyDetails(
+            name="Other Account",
+            prefix="osm_other333",
+            scopes=("prices:read",),
+            expires_at="2028-01-01T00:00:00+01:00",
+            account_id="11111111-2222-3333-4444-555555555555",
+        )
+
+        # 1. Initial user step sets unique_id to account.id
+        flow = cf.OsmundEnergiConfigFlow()
+
+        async def _val_a1(_key: str) -> tuple[Any, list[Any]]:
+            return acct_a_key1, [open_loc]
+
+        flow._async_validate_api_key = _val_a1
+        res = await flow.async_step_user({"api_key": "osm_dummy_key_1"})
+        assert res["type"] == "create_entry"
+        assert res["unique_id"] == "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+
+        # 2. Second key for the SAME account aborts with already_configured
+        flow._configured_ids.add("94d922d1-fcc9-5571-b97c-e7e7d1aca4c7")
+
+        async def _val_a2(_key: str) -> tuple[Any, list[Any]]:
+            return acct_a_key2, [open_loc]
+
+        flow._async_validate_api_key = _val_a2
+        with pytest.raises(_AbortFlow) as exc_info:
+            await flow.async_step_user({"api_key": "osm_dummy_key_2"})
+        assert exc_info.value.reason == "already_configured"
+
+        # 3. Reauth with same account succeeds
+        entry_a = types.SimpleNamespace(
+            entry_id="e1", unique_id="94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+        )
+        flow._target_entry = entry_a
+        reauth_ok = await flow.async_step_reauth_confirm({"api_key": "osm_dummy_key_2"})
+        assert reauth_ok["unique_id"] == "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+        assert reauth_ok["data_updates"] == {"api_key": "osm_dummy_key_2"}
+
+        # 4. Reauth with DIFFERENT account aborts with wrong_account
+        async def _val_b(_key: str) -> tuple[Any, list[Any]]:
+            return acct_b_key, [open_loc]
+
+        flow._async_validate_api_key = _val_b
+        with pytest.raises(_AbortFlow) as exc_info:
+            await flow.async_step_reauth_confirm({"api_key": "osm_dummy_key_b"})
+        assert exc_info.value.reason == "wrong_account"
+
+        # 5. Reauth on a legacy osm_ prefix entry upgrades cleanly to account.id
+        legacy_entry = types.SimpleNamespace(entry_id="e-old", unique_id="osm_oldkey12")
+        flow._target_entry = legacy_entry
+        flow._async_validate_api_key = _val_a2
+        reauth_legacy = await flow.async_step_reauth_confirm(
+            {"api_key": "osm_dummy_key_2"}
+        )
+        assert reauth_legacy["unique_id"] == "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+
+        # 6. Reconfigure rotates key for same account and rejects wrong account
+        flow._target_entry = entry_a
+        flow._async_validate_api_key = _val_a2
+        reconf_ok = await flow.async_step_reconfigure({"api_key": "osm_dummy_key_2"})
+        assert reconf_ok["data_updates"] == {"api_key": "osm_dummy_key_2"}
+
+        flow._async_validate_api_key = _val_b
+        with pytest.raises(_AbortFlow) as exc_info:
+            await flow.async_step_reconfigure({"api_key": "osm_dummy_key_b"})
+        assert exc_info.value.reason == "wrong_account"
+    finally:
+        _restore_modules(saved)
+
+
+async def test_setup_entry_migrates_legacy_prefix_unique_id() -> None:
+    """Verify async_setup_entry migrates legacy osm_ unique_id to account.id."""
+    saved = _install_minimal_ha_stubs()
+    try:
+        for mod_name in (
+            "homeassistant.config_entries",
+            "homeassistant.helpers.aiohttp_client",
+            "homeassistant.helpers.config_validation",
+            "homeassistant.helpers.typing",
+        ):
+            if mod_name not in saved:
+                saved[mod_name] = sys.modules.get(mod_name)
+
+        class _StubConfigEntry:
+            def __class_getitem__(cls, _item: Any) -> type[Any]:
+                return cls
+
+        ce_mod = types.ModuleType("homeassistant.config_entries")
+        ce_mod.ConfigEntry = _StubConfigEntry  # type: ignore[attr-defined]
+        sys.modules["homeassistant.config_entries"] = ce_mod
+
+        sys.modules["homeassistant.const"].Platform = types.SimpleNamespace(  # type: ignore[attr-defined]
+            SENSOR="sensor"
+        )
+
+        aio_mod = types.ModuleType("homeassistant.helpers.aiohttp_client")
+        aio_mod.async_get_clientsession = lambda hass: None  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.aiohttp_client"] = aio_mod
+
+        cv_mod = types.ModuleType("homeassistant.helpers.config_validation")
+        cv_mod.config_entry_only_config_schema = lambda domain: domain  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.config_validation"] = cv_mod
+
+        typing_mod = types.ModuleType("homeassistant.helpers.typing")
+        typing_mod.ConfigType = dict  # type: ignore[attr-defined]
+        sys.modules["homeassistant.helpers.typing"] = typing_mod
+
+        # Load __init__.py with stubbed submodules
+        pkg_name = "osmund_stub_pkg"
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [str(INTEGRATION_DIR)]
+        sys.modules[pkg_name] = pkg
+
+        mods = _load_pkg_modules("const", "api")
+        api = mods["api"]
+
+        # Stub coordinator & services so __init__.py executes cleanly
+        coord_stub = types.ModuleType(f"{pkg_name}.coordinator")
+
+        class _StubCoord:
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                pass
+
+            async def async_config_entry_first_refresh(self) -> None:
+                return None
+
+        coord_stub.OsmundAccountCoordinator = _StubCoord  # type: ignore[attr-defined]
+        coord_stub.OsmundPriceCoordinator = _StubCoord  # type: ignore[attr-defined]
+        coord_stub.RateLimitGate = lambda: object()  # type: ignore[attr-defined]
+        sys.modules[f"{pkg_name}.coordinator"] = coord_stub
+
+        svc_stub = types.ModuleType(f"{pkg_name}.services")
+        svc_stub.async_register_services = lambda hass: None  # type: ignore[attr-defined]
+        sys.modules[f"{pkg_name}.services"] = svc_stub
+
+        init_spec = importlib.util.spec_from_file_location(
+            f"{pkg_name}.__init__", INTEGRATION_DIR / "__init__.py"
+        )
+        assert init_spec is not None and init_spec.loader is not None
+        init_mod = importlib.util.module_from_spec(init_spec)
+        sys.modules[f"{pkg_name}.__init__"] = init_mod
+        init_spec.loader.exec_module(init_mod)
+
+        account_uuid = "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+
+        class _FakeClient:
+            def __init__(self, _key: str, _session: Any) -> None:
+                pass
+
+            async def async_get_key_details(self) -> Any:
+                return api.KeyDetails(
+                    name="HA",
+                    prefix="osm_legacy12",
+                    scopes=("prices:read",),
+                    expires_at="2027-11-16T09:12:00+01:00",
+                    account_id=account_uuid,
+                )
+
+        init_mod.OsmundApiClient = _FakeClient  # type: ignore[attr-defined]
+
+        updated: list[tuple[str, str | None]] = []
+
+        class _FakeConfigEntries:
+            def __init__(self, entries: list[Any]) -> None:
+                self._entries = entries
+
+            def async_entries(self, _domain: str) -> list[Any]:
+                return self._entries
+
+            def async_update_entry(
+                self, entry: Any, *, unique_id: str | None = None
+            ) -> None:
+                entry.unique_id = unique_id
+                updated.append((entry.entry_id, unique_id))
+
+            async def async_forward_entry_setups(
+                self, _entry: Any, _platforms: Any
+            ) -> None:
+                return None
+
+        entry = types.SimpleNamespace(
+            entry_id="entry-1",
+            unique_id="osm_legacy12",
+            data={"api_key": "osm_dummy_key"},
+            runtime_data=None,
+            async_on_unload=lambda cb: None,
+            add_update_listener=lambda cb: cb,
+        )
+        hass = types.SimpleNamespace(config_entries=_FakeConfigEntries([entry]))
+
+        assert await init_mod.async_setup_entry(hass, entry) is True
+        assert entry.unique_id == account_uuid
+        assert updated == [("entry-1", account_uuid)]
+
+        # If another entry already owns the account_id, skip migration safely
+        updated.clear()
+        entry_dup = types.SimpleNamespace(
+            entry_id="entry-2",
+            unique_id="osm_other123",
+            data={"api_key": "osm_dummy_key"},
+            runtime_data=None,
+            async_on_unload=lambda cb: None,
+            add_update_listener=lambda cb: cb,
+        )
+        hass_dup = types.SimpleNamespace(
+            config_entries=_FakeConfigEntries([entry, entry_dup])
+        )
+        assert await init_mod.async_setup_entry(hass_dup, entry_dup) is True
+        assert entry_dup.unique_id == "osm_other123"
+        assert updated == []
+    finally:
+        _restore_modules(saved)

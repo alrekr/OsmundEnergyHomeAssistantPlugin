@@ -146,6 +146,7 @@ async def async_get_config_entry_diagnostics(
             "options": dict(entry.options),
         },
         "key_details": {
+            "account_id": runtime.key_details.account_id,
             "name": runtime.key_details.name,
             "prefix": runtime.key_details.prefix,
             "scopes": list(runtime.key_details.scopes),

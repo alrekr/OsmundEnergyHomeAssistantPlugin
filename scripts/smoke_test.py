@@ -85,6 +85,7 @@ async def _run() -> int:
             return 1
 
         print("Connected to Osmund Energi API successfully.")
+        print(f"  Account ID: {key_details.account_id or '(not returned)'}")
         print(f"  Key name:   {key_details.name}")
         print(f"  Key prefix: {key_details.prefix}")
         print(f"  Expires at: {key_details.expires_at}")

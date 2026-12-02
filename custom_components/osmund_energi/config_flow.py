@@ -114,7 +114,7 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not any(loc.has_api_access for loc in locations):
                     errors["base"] = "no_api_access"
                 else:
-                    await self.async_set_unique_id(key_details.prefix)
+                    await self.async_set_unique_id(key_details.unique_id)
                     self._abort_if_unique_id_configured()
                     return self.async_create_entry(
                         title=f"Osmund Energi ({key_details.name})",
@@ -130,6 +130,26 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=STEP_USER_DATA_SCHEMA,
             description_placeholders={"api_url": "https://osmundenergi.dk/min-side#api"},
             errors=errors,
+        )
+
+    async def _async_update_api_key_for_entry(
+        self,
+        entry: ConfigEntry,
+        api_key: str,
+        key_details: KeyDetails,
+    ) -> ConfigFlowResult:
+        """Verify account ownership (when not a legacy prefix entry) and update key."""
+        await self.async_set_unique_id(key_details.unique_id)
+        if (
+            key_details.account_id is not None
+            and entry.unique_id is not None
+            and not entry.unique_id.startswith("osm_")
+        ):
+            self._abort_if_unique_id_mismatch(reason="wrong_account")
+        return self.async_update_reload_and_abort(
+            entry,
+            unique_id=key_details.unique_id,
+            data_updates={CONF_API_KEY: api_key},
         )
 
     async def async_step_reauth(
@@ -159,15 +179,49 @@ class OsmundEnergiConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not any(loc.has_api_access for loc in locations):
                     errors["base"] = "no_api_access"
                 else:
-                    return self.async_update_reload_and_abort(
+                    return await self._async_update_api_key_for_entry(
                         self._get_reauth_entry(),
-                        unique_id=key_details.prefix,
-                        data_updates={CONF_API_KEY: api_key},
+                        api_key,
+                        key_details,
                     )
 
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=STEP_REAUTH_DATA_SCHEMA,
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Allow proactively replacing the Osmund Energi API key."""
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            api_key = user_input[CONF_API_KEY].strip()
+            try:
+                key_details, locations = await self._async_validate_api_key(api_key)
+            except OsmundAuthError:
+                errors["base"] = "invalid_auth"
+            except (OsmundConnectionError, OsmundRateLimitError, OsmundApiError):
+                errors["base"] = "cannot_connect"
+            except Exception:
+                _LOGGER.exception("Unexpected error during Osmund Energi reconfigure")
+                errors["base"] = "unknown"
+            else:
+                if not any(loc.has_api_access for loc in locations):
+                    errors["base"] = "no_api_access"
+                else:
+                    return await self._async_update_api_key_for_entry(
+                        self._get_reconfigure_entry(),
+                        api_key,
+                        key_details,
+                    )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=STEP_REAUTH_DATA_SCHEMA,
+            description_placeholders={"api_url": "https://osmundenergi.dk/min-side#api"},
             errors=errors,
         )
 

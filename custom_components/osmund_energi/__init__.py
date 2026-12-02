@@ -1,5 +1,6 @@
 """The Osmund Energi integration."""
 
+import logging
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
@@ -23,6 +24,8 @@ from .coordinator import (
     RateLimitGate,
 )
 from .services import async_register_services
+
+_LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -66,6 +69,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> bo
         raise ConfigEntryNotReady(
             f"Unable to connect to Osmund Energi API: {err}"
         ) from err
+
+    if (
+        key_details.account_id is not None
+        and entry.unique_id != key_details.account_id
+    ):
+        existing_unique_ids = {
+            other.unique_id
+            for other in hass.config_entries.async_entries(DOMAIN)
+            if other.entry_id != entry.entry_id
+        }
+        if key_details.account_id not in existing_unique_ids:
+            _LOGGER.debug(
+                "Migrating config entry %s unique_id to Osmund account ID",
+                entry.entry_id,
+            )
+            hass.config_entries.async_update_entry(
+                entry, unique_id=key_details.account_id
+            )
 
     rate_limit_gate = RateLimitGate()
     account_coordinator = OsmundAccountCoordinator(

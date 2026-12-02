@@ -72,17 +72,18 @@ def test_empty_api_key_rejected(osmund_api: Any) -> None:
 
 
 async def test_get_key_details_and_rate_limits(osmund_api: Any) -> None:
-    """Parse /api/v1/me response, unknown beta fields, and rate limit headers."""
+    """Parse /api/v1/me response with account.id, unknown fields, and rate limits."""
     response = _MockResponse(
         200,
         {
+            "account": {"id": "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"},
             "key": {
                 "name": "Home Assistant",
                 "prefix": "osm_4f9Kx2Qa",
                 "scopes": ["prices:read", "consumption:read"],
                 "expiresAt": "2027-11-16T09:12:00+01:00",
                 "futureBetaField": "ignored-safely",
-            }
+            },
         },
         headers={
             "RateLimit-Limit": "60",
@@ -96,6 +97,8 @@ async def test_get_key_details_and_rate_limits(osmund_api: Any) -> None:
 
     details = await client.async_get_key_details()
 
+    assert details.account_id == "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
+    assert details.unique_id == "94d922d1-fcc9-5571-b97c-e7e7d1aca4c7"
     assert details.name == "Home Assistant"
     assert details.prefix == "osm_4f9Kx2Qa"
     assert details.scopes == ("prices:read", "consumption:read")
@@ -104,6 +107,22 @@ async def test_get_key_details_and_rate_limits(osmund_api: Any) -> None:
         limit=60, remaining=59, reset=45
     )
     assert session.calls[0]["headers"]["Authorization"] == f"Bearer {fake_key}"
+
+
+def test_key_details_falls_back_to_prefix_when_account_missing(osmund_api: Any) -> None:
+    """Fallback cleanly to key.prefix when account.id is absent."""
+    details = osmund_api.KeyDetails.from_dict(
+        {
+            "key": {
+                "name": "Legacy",
+                "prefix": "osm_4f9Kx2Qa",
+                "scopes": ["prices:read"],
+                "expiresAt": "2027-11-16T09:12:00+01:00",
+            }
+        }
+    )
+    assert details.account_id is None
+    assert details.unique_id == "osm_4f9Kx2Qa"
 
 
 async def test_list_locations(osmund_api: Any) -> None:
