@@ -12,13 +12,34 @@ Unofficial, community-maintained Home Assistant integration for the Danish elect
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
+### Quick install (My Home Assistant link)
+
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alrekr&repository=hass-osmund&category=integration)
 
-Or add it manually in the **Home Assistant Marketplace** (or **HACS** on Home Assistant < 2026.11):
+Click the badge above to open this repository directly in **Home Assistant Marketplace** (2026.11+) or **HACS** (< 2026.11), confirm adding it as a custom repository if prompted, and select **Install** / **Download**.
 
-1. Open **Marketplace** (or **HACS**) in Home Assistant.
-2. Select **Add from link** (or **Custom repositories**) and enter `alrekr/hass-osmund` with category **Integration**.
-3. Download **Osmund Energi** and restart Home Assistant if prompted.
+### Home Assistant Marketplace (2026.11 and newer)
+
+Because this integration is not in the default Marketplace catalog yet, add it from its GitHub link:
+
+1. In Home Assistant, go to **Settings → Marketplace** (if this is your first time, accept the notice about community content).
+2. In the upper-right corner, select **Add from link**.
+3. If prompted to connect GitHub, follow the on-screen device sign-in steps (a GitHub connection is required by the Marketplace to add custom repositories by link; it only reads public repository information).
+4. Under **GitHub link**, enter:
+   ```text
+   https://github.com/alrekr/hass-osmund
+   ```
+   *(You can also enter `alrekr/hass-osmund`.)*
+5. Select **Add**. If the Marketplace asks for the content type, choose **Integration** under **Type** and select **Add** again.
+6. Select **Osmund Energi** in the list, then select **Install** (and confirm the version).
+7. Home Assistant usually opens the integration setup flow right away — if not (or if Home Assistant asks for a restart first), restart if prompted and continue to [Configuration](#configuration).
+
+### HACS (Home Assistant 2026.10 and earlier)
+
+1. Open **HACS** in Home Assistant.
+2. Open the **⋮** menu in the upper-right corner and select **Custom repositories**.
+3. Enter `https://github.com/alrekr/hass-osmund` as the repository, choose **Integration** as the category, and select **Add**.
+4. Search for **Osmund Energi**, select **Download**, and restart Home Assistant.
 <!-- ha-marketplace:exclude-end -->
 
 ## Features
