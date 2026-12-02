@@ -1229,7 +1229,7 @@ async def test_coordinator_deduplicates_warnings_and_logs_recovery(
 
 
 def test_key_expiry_repair_issue_lifecycle() -> None:
-    """Verify Repair warning is created within 14 days of expiry and cleared after."""
+    """Verify Repair warning is created within 30 days of expiry and cleared after."""
     saved = _install_minimal_ha_stubs()
     try:
         created: list[dict[str, Any]] = []
@@ -1252,18 +1252,18 @@ def test_key_expiry_repair_issue_lifecycle() -> None:
         entry = types.SimpleNamespace(entry_id="entry-1", title="Osmund Energi (HA)")
         now_utc = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 
-        # Expiring in 5 days -> creates WARNING issue
+        # Expiring in 20 days -> creates WARNING issue (within 30-day window)
         expiring_key = api.KeyDetails(
             name="HA Key",
             prefix="osm_exp123",
             scopes=("prices:read",),
-            expires_at="2026-12-07T18:00:00+01:00",
+            expires_at="2026-12-22T18:00:00+01:00",
         )
         coord.update_key_expiry_issue(object(), entry, expiring_key, now_utc)
         assert len(created) == 1
         assert created[0]["issue_id"] == "api_key_expiring_entry-1"
         assert created[0]["translation_key"] == "api_key_expiring"
-        assert created[0]["translation_placeholders"]["days_remaining"] == "5"
+        assert created[0]["translation_placeholders"]["days_remaining"] == "20"
         assert deleted == []
 
         # Rotated to key expiring in 90 days -> deletes issue

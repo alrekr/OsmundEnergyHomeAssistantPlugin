@@ -38,7 +38,7 @@ Eller gå til **Indstillinger → Enheder og tjenester → Tilføj integration**
 
 - **Indstillinger (`Konfigurer`):** Vælg opløsning på elpriser (**Automatisk**, **Time** eller **Kvarter**), samt om lokationsnavne skal skjules ved eksport af diagnostik (anbefales, hvis dit lokationsnavn i appen indeholder en vejnavnsadresse).
 - **Omkonfigurer:** Udskift din API-nøgle proaktivt, før den udløber (**Indstillinger → Enheder og tjenester → Osmund Energi → ⋮ → Omkonfigurer**). Integrationen bekræfter, at den nye nøgle tilhører den samme Osmund-konto.
-- **Gengodkendelse og udløbsadvarsel:** Home Assistant viser automatisk en reparation/advarsel, når din API-nøgle har 14 dage eller mindre tilbage, og beder om gengodkendelse, hvis nøglen udløber eller tilbagekaldes.
+- **Gengodkendelse og udløbsadvarsel:** Home Assistant viser automatisk en reparation/advarsel, når din API-nøgle har 30 dage eller mindre tilbage, og beder om gengodkendelse, hvis nøglen udløber eller tilbagekaldes.
 
 ### Opsætning i Energidashboard
 
