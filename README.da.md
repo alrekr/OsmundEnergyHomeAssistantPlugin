@@ -42,7 +42,7 @@ Eller gå til **Indstillinger → Enheder og tjenester → Tilføj integration**
 
 ### Opsætning i Energidashboard
 
-Fordi danske elmålerdata ankommer 14–43 timer efter hver time, importerer integrationen historiske data direkte til Home Assistants eksterne langtidsstatistik, så graferne passer med de faktiske timer:
+Forbrugsdata er **ikke i realtid** — måledata indsamles af dit lokale netselskab og indsendes til Energinets [DataHub](https://energinet.dk/data-om-energi/datahub/) (jf. Forskrift D1), før Osmund Energi modtager dem. Fordi leveringer fra DataHub typisk ankommer **14–43 timer** efter hver time (og enkelte forsinkede målinger kan dukke op flere dage senere), importerer integrationen historiske data direkte til Home Assistants eksterne langtidsstatistik, så graferne passer med de faktiske timer:
 
 1. Gå til **Indstillinger → Dashboards → Energi → Elnet → Tilføj forbrug**.
 2. Vælg `osmund_energi:<location_id>_energy_consumption` (timeforbrug i kWh).

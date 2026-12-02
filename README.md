@@ -44,7 +44,7 @@ Or go to **Settings → Devices & services → Add integration**, search for **O
 
 ### Energy Dashboard setup
 
-Because Danish grid meter readings arrive 14–43 hours after each hour, this integration imports historical data directly into Home Assistant external long-term statistics so charts align to the actual hours consumed:
+Consumption data is **not real-time** — meter readings are collected by your local grid company (DSO) and submitted to Energinet's [DataHub](https://en.energinet.dk/energy-data/datahub/) (under Market Regulation D1) before Osmund Energi receives them. Because DataHub deliveries typically arrive **14–43 hours** after each hour (and occasional late readings can arrive several days later), this integration imports historical data directly into Home Assistant external long-term statistics so charts align to the actual hours consumed:
 
 1. Go to **Settings → Dashboards → Energy → Electricity grid → Add consumption**.
 2. Select `osmund_energi:<location_id>_energy_consumption` (hourly kWh).
