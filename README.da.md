@@ -2,9 +2,11 @@
 
 *[Read in English](README.md)*
 
-Home Assistant-integration til det danske elselskab **Osmund Energi**, baseret på det officielle [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
+Uofficiel, community-vedligeholdt Home Assistant-integration til det danske elselskab **Osmund Energi**, baseret på det officielle [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
 
 > [!NOTE]
+> Denne integration er et uafhængigt projekt og er **ikke tilknyttet, godkendt eller understøttet af Osmund Energi eller os.energy**.
+>
 > Osmund Energi API'et er i beta og kræver **Osmund Plus** på mindst én lokation. Endpoints og datastruktur kan ændre sig uden varsel.
 
 ## Installation
