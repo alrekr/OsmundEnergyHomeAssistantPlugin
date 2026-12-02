@@ -18,7 +18,7 @@ jobs:
         run: python3 scripts/check_secrets.py
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.1
 
       - name: Install dependencies
         run: uv sync --frozen || uv sync
