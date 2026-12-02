@@ -1,0 +1,76 @@
+name: Watch Osmund OpenAPI spec
+
+on:
+  schedule:
+    # Every Monday at 08:00 UTC
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-openapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare live Osmund OpenAPI YAML against stored SHA-256
+        id: check
+        run: python3 scripts/check_openapi.py --github-output
+
+      - name: Open or update tracking issue when OpenAPI spec changes
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_SHA: ${{ steps.check.outputs.old_sha }}
+          NEW_SHA: ${{ steps.check.outputs.new_sha }}
+          SPEC_VERSION: ${{ steps.check.outputs.spec_version }}
+        run: |
+          TITLE="Osmund OpenAPI specification changed"
+          EXISTING_JSON=$(gh issue list \
+            --state open \
+            --search "\"${TITLE}\" in:title" \
+            --json number,body,comments)
+
+          EXISTING_NUM=$(python3 -c '
+          import json, os, sys
+          issues = json.loads(sys.argv[1])
+          new_sha = os.environ["NEW_SHA"]
+          for issue in issues:
+              body = issue.get("body") or ""
+              comments = " ".join(c.get("body") or "" for c in issue.get("comments", []))
+              if new_sha in body or new_sha in comments:
+                  print("ALREADY_REPORTED")
+                  sys.exit(0)
+          if issues:
+              print(issues[0]["number"])
+          ' "$EXISTING_JSON")
+
+          if [ "$EXISTING_NUM" = "ALREADY_REPORTED" ]; then
+            echo "Open issue already tracks SHA-256 ${NEW_SHA}; skipping."
+            exit 0
+          fi
+
+          BODY=$(cat <<EOF
+          The live Osmund Energi OpenAPI specification changed since the stored baseline.
+
+          - **Spec URL:** https://osmundenergi.dk/docs/osmund-api/openapi.yaml
+          - **\`info.version\`:** \`${SPEC_VERSION}\`
+          - **Previous SHA-256:** \`${OLD_SHA}\`
+          - **New SHA-256:** \`${NEW_SHA}\`
+
+          After reviewing the API changes and updating the integration if needed, refresh the baseline with:
+
+          \`\`\`sh
+          python3 scripts/check_openapi.py --update
+          \`\`\`
+          EOF
+          )
+
+          if [ -n "$EXISTING_NUM" ]; then
+            gh issue comment "$EXISTING_NUM" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
