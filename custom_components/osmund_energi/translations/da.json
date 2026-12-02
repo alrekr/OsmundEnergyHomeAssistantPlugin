@@ -205,5 +205,37 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "no_loaded_entries": {
+      "message": "Ingen indlæste Osmund Energi-integrationer blev fundet."
+    },
+    "entry_not_loaded": {
+      "message": "Osmund Energi-konfigurationen '{entry_id}' er ikke indlæst eller findes ikke."
+    },
+    "multiple_entries": {
+      "message": "Flere Osmund Energi-konfigurationer er opsat; angiv config_entry_id."
+    },
+    "missing_prices_scope": {
+      "message": "Denne Osmund Energi API-nøgle har ikke rettigheden 'prices:read'."
+    },
+    "no_open_locations": {
+      "message": "Ingen Osmund Energi-lokationer med aktiv API-adgang blev fundet."
+    },
+    "location_not_found": {
+      "message": "Lokationen '{location_id}' blev ikke fundet eller har ikke API-adgang."
+    },
+    "multiple_locations": {
+      "message": "Flere lokationer har API-adgang; angiv location_id."
+    },
+    "fetch_prices_failed": {
+      "message": "Kunne ikke hente elpriser fra Osmund Energi: {error}"
+    }
+  },
+  "issues": {
+    "api_key_expiring": {
+      "title": "Osmund Energi API-nøgle udløber snart",
+      "description": "API-nøglen '{key_name}' for {entry_title} udløber den {expires_at} ({days_remaining} dag(e) tilbage). Opret en ny nøgle på Osmund Energi Min side og brug Omkonfigurer på Osmund Energi-integrationskortet for at udskifte den, før den udløber."
+    }
   }
 }

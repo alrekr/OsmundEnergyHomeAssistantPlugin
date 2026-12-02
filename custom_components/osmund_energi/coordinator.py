@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -62,6 +63,49 @@ TOMORROW_POLL_START_HOUR = 12
 TOMORROW_POLL_START_MINUTE = 45
 MIN_COOLDOWN_SECONDS = 15
 INCOMPLETE_SERVICE_CACHE_TTL = timedelta(minutes=15)
+KEY_EXPIRY_WARNING_DAYS = 14
+
+
+def key_expiry_issue_id(entry_id: str) -> str:
+    """Return the repair issue ID for an expiring Osmund API key."""
+    return f"api_key_expiring_{entry_id}"
+
+
+def update_key_expiry_issue(
+    hass: HomeAssistant | None,
+    entry: "OsmundConfigEntry | None",
+    key_details: KeyDetails,
+    now_utc: datetime,
+) -> None:
+    """Create or clear a Repair warning when the API key is expiring soon."""
+    if hass is None or entry is None:
+        return
+    expires_at = key_details.expires_at_dt
+    if expires_at is None:
+        return
+
+    issue_id = key_expiry_issue_id(entry.entry_id)
+    remaining = expires_at - now_utc
+    if remaining <= timedelta(days=KEY_EXPIRY_WARNING_DAYS):
+        days_remaining = max(0, int(remaining.total_seconds() // 86400))
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="api_key_expiring",
+            translation_placeholders={
+                "entry_title": entry.title,
+                "key_name": key_details.name,
+                "expires_at": key_details.expires_at[:10],
+                "days_remaining": str(days_remaining),
+            },
+            learn_more_url="https://osmundenergi.dk/min-side#api",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def danish_now() -> datetime:
@@ -186,6 +230,7 @@ class OsmundAccountCoordinator(DataUpdateCoordinator[AccountData]):
     async def _async_update_data(self) -> AccountData:
         """Fetch locations and refresh metered data when cursors/cadence warrant."""
         now_utc = dt_util.utcnow()
+        update_key_expiry_issue(self.hass, self.config_entry, self.key_details, now_utc)
         if self.rate_limit_gate.is_cooling_down(now_utc):
             if self.data is not None:
                 _LOGGER.debug(

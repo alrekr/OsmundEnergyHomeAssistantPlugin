@@ -91,6 +91,19 @@ def test_translations_cover_all_sensor_keys_and_selectors() -> None:
         "{api_url}" in da_translations["config"]["step"]["reconfigure"]["description"]
     )
 
+    # Verify every translation_key raised in services.py exists in exceptions
+    services_ast = ast.parse(
+        (INTEGRATION_DIR / "services.py").read_text(encoding="utf-8")
+    )
+    svc_exc_keys: set[str] = set()
+    for node in ast.walk(services_ast):
+        if isinstance(node, ast.keyword) and node.arg == "translation_key":
+            assert isinstance(node.value, ast.Constant)
+            assert isinstance(node.value.value, str)
+            svc_exc_keys.add(node.value.value)
+    assert svc_exc_keys
+    assert svc_exc_keys <= set(translations["exceptions"])
+
 
 def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
     """Install tiny Home Assistant stubs so coordinator & diagnostics can be tested."""
@@ -153,6 +166,7 @@ def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
         return data
 
     _register("homeassistant")
+
     class _UnitOfEnergy:
         KILO_WATT_HOUR = "kWh"
 
@@ -171,9 +185,19 @@ def _install_minimal_ha_stubs() -> dict[str, types.ModuleType | None]:
             "ConfigEntryNotReady": _ConfigEntryNotReady,
         },
     )
+    ir_mod = _register(
+        "homeassistant.helpers.issue_registry",
+        {
+            "IssueSeverity": types.SimpleNamespace(
+                WARNING="warning", ERROR="error", CRITICAL="critical"
+            ),
+            "async_create_issue": lambda *args, **kwargs: None,
+            "async_delete_issue": lambda *args, **kwargs: None,
+        },
+    )
     _register(
         "homeassistant.helpers",
-        {},
+        {"issue_registry": ir_mod},
     )
     _register(
         "homeassistant.helpers.update_coordinator",
@@ -1004,6 +1028,7 @@ async def test_setup_entry_migrates_legacy_prefix_unique_id() -> None:
         coord_stub.OsmundAccountCoordinator = _StubCoord  # type: ignore[attr-defined]
         coord_stub.OsmundPriceCoordinator = _StubCoord  # type: ignore[attr-defined]
         coord_stub.RateLimitGate = lambda: object()  # type: ignore[attr-defined]
+        coord_stub.key_expiry_issue_id = lambda eid: f"api_key_expiring_{eid}"  # type: ignore[attr-defined]
         sys.modules[f"{pkg_name}.coordinator"] = coord_stub
 
         svc_stub = types.ModuleType(f"{pkg_name}.services")
@@ -1199,5 +1224,57 @@ async def test_coordinator_deduplicates_warnings_and_logs_recovery(
                 and "standby:loc-1 recovered" in r.getMessage()
                 for r in caplog.records
             )
+    finally:
+        _restore_modules(saved)
+
+
+def test_key_expiry_repair_issue_lifecycle() -> None:
+    """Verify Repair warning is created within 14 days of expiry and cleared after."""
+    saved = _install_minimal_ha_stubs()
+    try:
+        created: list[dict[str, Any]] = []
+        deleted: list[tuple[str, str]] = []
+
+        ir_mod = sys.modules["homeassistant.helpers.issue_registry"]
+        ir_mod.async_create_issue = (  # type: ignore[attr-defined]
+            lambda hass, domain, issue_id, **kwargs: created.append(
+                {"domain": domain, "issue_id": issue_id, **kwargs}
+            )
+        )
+        ir_mod.async_delete_issue = (  # type: ignore[attr-defined]
+            lambda hass, domain, issue_id: deleted.append((domain, issue_id))
+        )
+
+        mods = _load_pkg_modules("const", "api", "statistics", "coordinator")
+        api = mods["api"]
+        coord = mods["coordinator"]
+
+        entry = types.SimpleNamespace(entry_id="entry-1", title="Osmund Energi (HA)")
+        now_utc = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+
+        # Expiring in 5 days -> creates WARNING issue
+        expiring_key = api.KeyDetails(
+            name="HA Key",
+            prefix="osm_exp123",
+            scopes=("prices:read",),
+            expires_at="2026-12-07T18:00:00+01:00",
+        )
+        coord.update_key_expiry_issue(object(), entry, expiring_key, now_utc)
+        assert len(created) == 1
+        assert created[0]["issue_id"] == "api_key_expiring_entry-1"
+        assert created[0]["translation_key"] == "api_key_expiring"
+        assert created[0]["translation_placeholders"]["days_remaining"] == "5"
+        assert deleted == []
+
+        # Rotated to key expiring in 90 days -> deletes issue
+        fresh_key = api.KeyDetails(
+            name="HA Key 2",
+            prefix="osm_new456",
+            scopes=("prices:read",),
+            expires_at="2027-03-02T12:00:00+01:00",
+        )
+        coord.update_key_expiry_issue(object(), entry, fresh_key, now_utc)
+        assert len(created) == 1
+        assert deleted == [("osmund_energi", "api_key_expiring_entry-1")]
     finally:
         _restore_modules(saved)

@@ -64,7 +64,8 @@ def _resolve_config_entry(hass: HomeAssistant, entry_id: str | None) -> Any:
     ]
     if not loaded_entries:
         raise ServiceValidationError(
-            "No loaded Osmund Energi integration entries found"
+            translation_domain=DOMAIN,
+            translation_key="no_loaded_entries",
         )
 
     if entry_id is not None:
@@ -72,12 +73,15 @@ def _resolve_config_entry(hass: HomeAssistant, entry_id: str | None) -> Any:
             if entry.entry_id == entry_id:
                 return entry
         raise ServiceValidationError(
-            f"Osmund Energi config entry '{entry_id}' is not loaded or does not exist"
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
+            translation_placeholders={"entry_id": entry_id},
         )
 
     if len(loaded_entries) > 1:
         raise ServiceValidationError(
-            "Multiple Osmund Energi entries are configured; specify config_entry_id"
+            translation_domain=DOMAIN,
+            translation_key="multiple_entries",
         )
     return loaded_entries[0]
 
@@ -96,13 +100,15 @@ def async_register_services(hass: HomeAssistant) -> None:
 
         if not account_coordinator.key_details.has_scope(SCOPE_PRICES_READ):
             raise ServiceValidationError(
-                "This Osmund Energi API key does not have the 'prices:read' scope"
+                translation_domain=DOMAIN,
+                translation_key="missing_prices_scope",
             )
 
         open_locations = account_coordinator.open_locations
         if not open_locations:
             raise ServiceValidationError(
-                "No Osmund Energi locations with active API access were found"
+                translation_domain=DOMAIN,
+                translation_key="no_open_locations",
             )
 
         location_id: str | None = call.data.get(ATTR_LOCATION_ID)
@@ -112,13 +118,16 @@ def async_register_services(hass: HomeAssistant) -> None:
             )
             if location is None:
                 raise ServiceValidationError(
-                    f"Location '{location_id}' was not found or has no API access"
+                    translation_domain=DOMAIN,
+                    translation_key="location_not_found",
+                    translation_placeholders={"location_id": location_id},
                 )
         elif len(open_locations) == 1:
             location = open_locations[0]
         else:
             raise ServiceValidationError(
-                "Multiple locations have API access; specify location_id"
+                translation_domain=DOMAIN,
+                translation_key="multiple_locations",
             )
 
         day: str = call.data[ATTR_DAY]
@@ -153,7 +162,9 @@ def async_register_services(hass: HomeAssistant) -> None:
                 err,
             )
             raise HomeAssistantError(
-                f"Failed to fetch Osmund Energi prices: {err}"
+                translation_domain=DOMAIN,
+                translation_key="fetch_prices_failed",
+                translation_placeholders={"error": str(err)},
             ) from err
 
         _LOGGER.debug(

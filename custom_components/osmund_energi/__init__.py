@@ -8,6 +8,7 @@ from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -22,6 +23,7 @@ from .coordinator import (
     OsmundAccountCoordinator,
     OsmundPriceCoordinator,
     RateLimitGate,
+    key_expiry_issue_id,
 )
 from .services import async_register_services
 
@@ -156,3 +158,8 @@ async def _async_update_listener(
 async def async_unload_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> bool:
     """Unload an Osmund Energi config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: OsmundConfigEntry) -> None:
+    """Clean up repair issues when a config entry is removed."""
+    ir.async_delete_issue(hass, DOMAIN, key_expiry_issue_id(entry.entry_id))

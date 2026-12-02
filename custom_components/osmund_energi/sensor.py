@@ -1,5 +1,6 @@
 """Sensor platform for the Osmund Energi integration."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -533,6 +534,33 @@ ACCOUNT_SENSOR_DESCRIPTIONS: tuple[OsmundAccountSensorDescription, ...] = (
 )
 
 
+_LOGGER = logging.getLogger(__name__)
+
+
+def _build_location_entities(
+    location: Location,
+    account_coordinator: OsmundAccountCoordinator,
+    price_coordinator: OsmundPriceCoordinator,
+    key_details: Any,
+) -> list[SensorEntity]:
+    """Build price and location sensors for a single open Osmund location."""
+    entities: list[SensorEntity] = []
+    if key_details.has_scope(SCOPE_PRICES_READ):
+        entities.extend(
+            OsmundPriceSensor(price_coordinator, location, description)
+            for description in PRICE_SENSOR_DESCRIPTIONS
+        )
+
+    for loc_desc in LOCATION_SENSOR_DESCRIPTIONS:
+        if loc_desc.required_scope is None or key_details.has_scope(
+            loc_desc.required_scope
+        ):
+            entities.append(
+                OsmundLocationSensor(account_coordinator, location, loc_desc)
+            )
+    return entities
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: OsmundConfigEntry,
@@ -544,22 +572,16 @@ async def async_setup_entry(
     price_coordinator = runtime.price_coordinator
     key_details = runtime.key_details
 
+    known_location_ids: set[str] = set()
     entities: list[SensorEntity] = []
 
     for location in account_coordinator.open_locations:
-        if key_details.has_scope(SCOPE_PRICES_READ):
-            entities.extend(
-                OsmundPriceSensor(price_coordinator, location, description)
-                for description in PRICE_SENSOR_DESCRIPTIONS
+        known_location_ids.add(location.id)
+        entities.extend(
+            _build_location_entities(
+                location, account_coordinator, price_coordinator, key_details
             )
-
-        for loc_desc in LOCATION_SENSOR_DESCRIPTIONS:
-            if loc_desc.required_scope is None or key_details.has_scope(
-                loc_desc.required_scope
-            ):
-                entities.append(
-                    OsmundLocationSensor(account_coordinator, location, loc_desc)
-                )
+        )
 
     for acct_desc in ACCOUNT_SENSOR_DESCRIPTIONS:
         if acct_desc.required_scope is None or key_details.has_scope(
@@ -570,6 +592,36 @@ async def async_setup_entry(
             )
 
     async_add_entities(entities)
+
+    @callback
+    def _handle_new_locations() -> None:
+        """Add devices & sensors automatically when new locations gain API access."""
+        new_locations = [
+            loc
+            for loc in account_coordinator.open_locations
+            if loc.id not in known_location_ids
+        ]
+        if not new_locations:
+            return
+
+        new_entities: list[SensorEntity] = []
+        for location in new_locations:
+            known_location_ids.add(location.id)
+            new_entities.extend(
+                _build_location_entities(
+                    location, account_coordinator, price_coordinator, key_details
+                )
+            )
+
+        _LOGGER.info(
+            "Discovered %d new Osmund Energi location(s) with open API access",
+            len(new_locations),
+        )
+        async_add_entities(new_entities)
+        if key_details.has_scope(SCOPE_PRICES_READ):
+            hass.async_create_task(price_coordinator.async_request_refresh())
+
+    entry.async_on_unload(account_coordinator.async_add_listener(_handle_new_locations))
 
     if key_details.has_scope(SCOPE_PRICES_READ):
 
