@@ -1,6 +1,6 @@
 [project]
 name = "osmund-energi-home-assistant"
-version = "0.1.1"
+version = "0.1.2"
 description = "Home Assistant custom integration (Marketplace / HACS) for Osmund Energi"
 readme = "README.md"
 license = { file = "LICENSE" }
