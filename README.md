@@ -1,5 +1,7 @@
 # Osmund Energi for Home Assistant
 
+*[Læs på dansk](https://github.com/alrekr/OsmundEnergyHomeAssistantPlugin/blob/main/README.da.md)*
+
 Home Assistant integration for the Danish electricity provider **Osmund Energi**, powered by the official [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
 
 > [!NOTE]
@@ -38,7 +40,7 @@ Or go to **Settings → Devices & services → Add integration**, search for **O
 
 - **Options (`Configure`):** Choose electricity price resolution (**Automatic**, **Hourly**, or **Quarter-hourly**) and whether location labels are redacted in diagnostics downloads (recommended if your app label contains a street address).
 - **Reconfigure:** Proactively replace your API key before it expires (**Settings → Devices & services → Osmund Energi → ⋮ → Reconfigure**). The integration verifies the new key belongs to the same Osmund account.
-- **Reauthentication:** If a key expires or is revoked, Home Assistant prompts you to enter a new key automatically.
+- **Reauthentication & expiry warning:** Home Assistant automatically raises a Repair warning when your API key has 14 days or fewer remaining, and prompts you to reauthenticate if the key expires or is revoked.
 
 ### Energy Dashboard setup
 

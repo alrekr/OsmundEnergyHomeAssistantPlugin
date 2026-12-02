@@ -1,0 +1,60 @@
+# Osmund Energi til Home Assistant
+
+*[Read in English](README.md)*
+
+Home Assistant-integration til det danske elselskab **Osmund Energi**, baseret på det officielle [Osmund Energi API](https://osmundenergi.dk/docs/osmund-api/openapi.yaml).
+
+> [!NOTE]
+> Osmund Energi API'et er i beta og kræver **Osmund Plus** på mindst én lokation. Endpoints og datastruktur kan ændre sig uden varsel.
+
+## Installation
+
+[![Åbn din Home Assistant-instans og åbn repositoriet i Home Assistant Marketplace eller HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alrekr&repository=OsmundEnergyHomeAssistantPlugin&category=integration)
+
+Eller tilføj det manuelt i **Home Assistant Marketplace** (eller **HACS** på Home Assistant < 2026.11):
+
+1. Åbn **Marketplace** (eller **HACS**) i Home Assistant.
+2. Vælg **Tilføj fra link** (eller **Brugerdefinerede repositories**) og indtast `alrekr/OsmundEnergyHomeAssistantPlugin` med kategorien **Integration**.
+3. Download **Osmund Energi** og genstart Home Assistant, hvis du bliver bedt om det.
+
+## Funktioner
+
+- **Elpriser (pr. lokation):** Aktuel pris (inkl./ekskl. moms), spotpris, samlet nettarif, næste intervalpris, dagens og morgendagens min./maks./gennemsnit samt tidspunkt for laveste pris i dag. Understøtter automatisk (`PT15M` / `PT1H` efter målerens opløsning) eller manuel opløsning via Indstillinger, med lokale kvartersskift uden ekstra API-kald.
+- **Fuld priskurve-handling (`osmund_energi.get_prices`):** Returnerer cachelagrede prisintervaller og priskomponenter (`spot`, `tariff`, `tax`, `supplier`) for `today`, `tomorrow` eller `both` med 0 ekstra API-kald, når priserne allerede er i cachen.
+- **Forbrug, standby, beregnede omkostninger og fakturaer:** Markørstyret polling (`consumptionThrough` / `ratedThrough`) holder antallet af forespørgsler langt under Osmunds rate limits, mens forbrug, månedligt standbyforbrug, beregnede dags-/månedsomkostninger og fakturaer opdateres løbende.
+- **Historisk statistik til Energidashboard:** Importerer automatisk forsinket timeforbrug (`PT1H`) og daglige beregnede omkostninger til Home Assistants langtidsstatistik på de præcise historiske tidspunkter.
+- **Privatlivsbevidst diagnostik og dansk brugerflade:** Skjuler altid din API-nøgle i diagnostik, har valgfri skjuling af lokationsnavne og leveres på både dansk og engelsk.
+
+## Opsætning
+
+1. Opret en personlig API-nøgle på [Osmund Energi – Min side](https://osmundenergi.dk/min-side#api) under **API-adgang** (starter med `osm_`).
+2. Tilføj integrationen i Home Assistant:
+
+[![Åbn din Home Assistant-instans og start opsætning af en ny integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=osmund_energi)
+
+Eller gå til **Indstillinger → Enheder og tjenester → Tilføj integration**, søg efter **Osmund Energi**, og indtast din API-nøgle. Home Assistant gemmer nøglen sikkert i sin interne konfigurationslagring.
+
+### Indstillinger og nøglerotation
+
+- **Indstillinger (`Konfigurer`):** Vælg opløsning på elpriser (**Automatisk**, **Time** eller **Kvarter**), samt om lokationsnavne skal skjules ved eksport af diagnostik (anbefales, hvis dit lokationsnavn i appen indeholder en vejnavnsadresse).
+- **Omkonfigurer:** Udskift din API-nøgle proaktivt, før den udløber (**Indstillinger → Enheder og tjenester → Osmund Energi → ⋮ → Omkonfigurer**). Integrationen bekræfter, at den nye nøgle tilhører den samme Osmund-konto.
+- **Gengodkendelse og udløbsadvarsel:** Home Assistant viser automatisk en reparation/advarsel, når din API-nøgle har 14 dage eller mindre tilbage, og beder om gengodkendelse, hvis nøglen udløber eller tilbagekaldes.
+
+### Opsætning i Energidashboard
+
+Fordi danske elmålerdata ankommer 14–43 timer efter hver time, importerer integrationen historiske data direkte til Home Assistants eksterne langtidsstatistik, så graferne passer med de faktiske timer:
+
+1. Gå til **Indstillinger → Dashboards → Energi → Elnet → Tilføj forbrug**.
+2. Vælg `osmund_energi:<location_id>_energy_consumption` (timeforbrug i kWh).
+3. Under omkostningssporing vælges **Brug en entitet, der sporer de samlede omkostninger**, og vælg `osmund_energi:<location_id>_energy_cost` (daglige beregnede omkostninger i DKK inkl. abonnementer).
+
+*(Tip: Du kan se de præcise statistik-ID'er for hver lokation under **Download diagnostik**.)*
+
+## Fejlfinding
+
+Hvis noget ikke fungerer som forventet, må du meget gerne oprette en fejlrapport (GitHub Issue) med:
+
+1. **Diagnostik:** **Indstillinger → Enheder og tjenester → Osmund Energi → ⋮ → Download diagnostik** (din API-nøgle fjernes automatisk).
+2. **Fejlfindingslog:** Klik på **Aktivér fejlfindingslogning** på Osmund Energi-integrationssiden, genskab problemet eller afvent en opdatering, og klik derefter på **Deaktivér fejlfindingslogning** for at downloade logfilen.
+
+Indsæt **aldrig** din `osm_...` API-nøgle i en fejlrapport eller på et forum.
